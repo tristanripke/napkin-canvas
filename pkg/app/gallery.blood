@@ -286,7 +286,7 @@ fn BoardView.collect_photos(mut v: BoardView, mut frames: Frames) -> bool needs 
 fn BoardView.note_photo(mut v: BoardView, done: PhotoDone) {
     let (w, h) = match done.image {
         .Some(.Raster(i)) => (i.width(), i.height())
-        .Some(.Texture(m)) => (m.image.w, m.image.h)
+        .Some(.Texture(m)) => m.size()
         .None => (0i32, 0i32)
     }
     v.note_wait(done.id, w, h, done.asked_ns, done.taken_ns, done.unpacked_ns, done.ready_ns)

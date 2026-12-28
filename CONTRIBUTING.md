@@ -5,17 +5,26 @@ Thanks for looking. Bug reports, rendering mismatches and pull requests are all 
 ## Build and test
 
 You need [Blood](https://blood-lang.org), in the version `workspace.blood` names, and a C compiler
-(the Xcode command line tools, or `clang` on Linux). The
-window builds on macOS (Apple Silicon), and on Linux where the [headers of X](README.md#on-linux) are; without them everything else does.
+(the Xcode command line tools on macOS, `clang` on Linux, or Clang/MSVC on Windows). The
+window builds on macOS (Apple Silicon), Linux where the [headers of X](README.md#on-linux) are, and Windows (x86-64); without them everything else does.
 
 ```bash
 curl -fsSL -o blood-install.sh https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-sh blood-install.sh --version 0.0.19
+sh blood-install.sh --version 0.0.23
 export PATH="$HOME/.blood/bin:$PATH"
 
 blood pkg fetch                 # the packages of the standard distribution
 blood check && scripts/test.sh
 scripts/build.sh                # target/release/napkin
+```
+
+On Windows (PowerShell):
+
+```powershell
+blood pkg fetch
+blood check
+pwsh -File scripts/test.ps1
+pwsh -File scripts/build.ps1    # target\release\Napkin Canvas.exe and cli\napkin.com
 ```
 
 Smoke-test the headless path before opening a pull request:

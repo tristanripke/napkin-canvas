@@ -1,6 +1,6 @@
 # Napkin Canvas
 
-Napkin Canvas is an app for the Mac and for Linux that shows you the designs your coding agent makes. The agent writes slides, web pages and app screens as plain HTML files into a folder. The app lays all of them out on one large board and draws a file again each time it is saved. You look, point at what should change, and the agent changes it.
+Napkin Canvas is an app for macOS, Linux and Windows that shows you the designs your coding agent makes. The agent writes slides, web pages and app screens as plain HTML files into a folder. The app lays all of them out on one large board and draws a file again each time it is saved. You look, point at what should change, and the agent changes it.
 
 https://github.com/user-attachments/assets/9cd67555-e4d0-4e93-aab5-146fd0f4a53d
 
@@ -68,6 +68,14 @@ curl -fsSL https://raw.githubusercontent.com/rassul-red/napkin-canvas/main/insta
 
 [The script](install.sh) downloads the newest release, checks that it arrived whole, puts the app into `/Applications` (or `~/Applications`, if you may not write there) and links the command `napkin` into `~/.local/bin`.
 
+On Windows 10 or 11 (x86-64), paste this line into PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/rassul-red/napkin-canvas/main/install.ps1 | iex
+```
+
+[The Windows script](install.ps1) downloads the release zip, checks its SHA-256 hash, unpacks `Napkin Canvas.exe` into `%LOCALAPPDATA%\Programs\Napkin Canvas`, creates a **Napkin Canvas** Start Menu shortcut, and adds its `cli\` subfolder (`napkin.com`) to your user `PATH`. To remove it: delete `%LOCALAPPDATA%\Programs\Napkin Canvas`, the Start Menu shortcut, and `%USERPROFILE%\.napkin` (the list of your boards; your board folders stay where they are).
+
 To update, press the small **Update** button that the app shows when there is a newer version: it opens again with your tabs. **Check for Updates…** in the app menu, `napkin update` [in a terminal](docs/CLI.md#updating) and the line above work too.
 
 The app starts on the home screen, which shows your boards. On the first start you can open an example deck there.
@@ -87,20 +95,20 @@ The line for the Terminal does not lead to this warning, because macOS checks on
 
 ### Building it yourself
 
-You need the Xcode command line tools and [Blood](https://blood-lang.org) 0.0.19, the language the program is written in.
+You need the Xcode command line tools (on macOS) or Clang/MSVC (on Windows) and [Blood](https://blood-lang.org) 0.0.23, the language the program is written in.
 
 ```bash
 git clone https://github.com/rassul-red/napkin-canvas && cd napkin-canvas
 
 # Blood, once
 curl -fsSL -o blood-install.sh https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-sh blood-install.sh --version 0.0.19
+sh blood-install.sh --version 0.0.23
 
 scripts/build-app.sh                                   # writes target/Napkin Canvas.app
 cp -R "target/Napkin Canvas.app" /Applications/        # if you want to keep it
 ```
 
-`scripts/build.sh` builds only the program, `target/release/napkin`, on a Mac or on Linux.
+`scripts/build.sh` builds only the program, `target/release/napkin`, on a Mac or on Linux. On Windows, run `pwsh -File scripts/build.ps1`, which writes `target\release\Napkin Canvas.exe` (GUI app) and `target\release\cli\napkin.com` (terminal and agent CLI).
 
 ### On Linux
 
@@ -131,7 +139,7 @@ napkin patch my-examples/demo-deck/01-cover.html --selector .hero-title --text "
 
 ## Connect an agent
 
-On the home screen, press **Copy for any agent** and paste the text into your agent's chat. The agent then adds Napkin Canvas to its own settings.
+On the home screen, press **Copy agent instructions** and paste the text into your agent's chat. The agent then adds Napkin Canvas to its own settings.
 
 To do it yourself, add a local MCP server with the command `napkin mcp`. For example:
 
@@ -242,8 +250,8 @@ What is not our own work:
 
 - Much of it is translated from other projects and not invented here: Skia, HarfBuzz, FreeType, ICU and libjpeg-turbo. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) names each part and its licence.
 - Blood brings its standard library and four packages that we use: `image` (the usual PNG, JPEG, WebP, GIF and BMP files; `pix` adds ICO, damaged files, colour profiles and the JPEG writer), `brotli` (for WOFF2 fonts), `watch` and `walk` (changes in folders).
-- The system gives the window (AppKit on a Mac, X11 on Linux) and the graphics card (Metal or Vulkan). The system's `curl` makes HTTPS requests.
-- Four parts of the program are not in Blood: one C file of 97 lines ([`shared.c`](pkg/sk/native/shared.c)) for memory and for numbers that threads share, the C files of the Linux window ([`native`](pkg/mac/native)), the programs for the graphics card in Metal's language and in GLSL, and the page for the browser in JavaScript.
+- The system gives the window (AppKit on a Mac, X11 on Linux, Win32 on Windows) and the graphics card (Metal, Vulkan or Direct3D 11). The system's `curl` makes HTTPS requests.
+- Four parts of the program are not in Blood: one C file ([`shared.c`](pkg/sk/native/shared.c)) for memory and for numbers that threads share, the C files of the Linux and Windows windows ([`native`](pkg/mac/native)) and Windows file watcher ([`win_bell.c`](pkg/watcher/native/win_bell.c)), the programs for the graphics card in Metal's language, GLSL and HLSL, and the page for the browser in JavaScript.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes every package and how a page is drawn.
 
@@ -270,7 +278,7 @@ The Rust version is a little faster at changing a text in an open page. It also 
 
 - **No JavaScript in artboards.** What a script would draw is missing. Animations do not run: a page shows the state they end in.
 - **It is not Chrome.** The engine is our own and young. It passes 17,880 of the 18,184 tests (98%) that we count from [Web Platform Tests](https://web-platform-tests.org). [What looks different](docs/DIFFERENCES.md) lists what you can still notice. If a design has to match Chrome exactly, check it in Chrome.
-- **The app is for Macs with Apple Silicon and macOS 15 or later, and for Linux with X11 or XWayland.** On Linux you build it yourself, it does not update itself, and image cards show no HEIC, AVIF or TIFF. Other systems can use the board in a browser.
+- **The app is for Macs with Apple Silicon and macOS 15 or later, Linux with X11 or XWayland, and Windows 10 or 11 (x86-64).** On Linux you build it yourself; on Linux and Windows it does not update itself yet, and image cards show no HEIC, AVIF or TIFF. Other systems can use the board in a browser.
 - **Apple has not checked the app.** There is no Apple developer account behind it, so it is not notarized. macOS refuses a copy from a browser until you [allow it](#with-the-zip).
 - **It is young.** This is version 0.6. The HTTP API, the tool names and `board.json` can still change. The green window button (full screen) and sleep and wake have not been tried by hand since the rewrite in Blood.
 - **You need your own coding agent.** The app does not contain one.

@@ -234,13 +234,14 @@ test "what cannot be copied is left out and said" {
         let (from, to) = ("$root/from", "$root/to")
         for folder in ["$from/folder.html", to.clone()] { std.sys.Fs.make_dir_all(folder)? }
         std.sys.write_text("$root/secret.txt", "secret")?
-        std.sys.Fs.symlink("$root/secret.txt", "$from/link.html")?
+        let has_link = (try std.sys.Fs.symlink("$root/secret.txt", "$from/link.html")).is_ok()
         let photo = clip_card("p", .Image, 0.0)
         photo.image = .Some("$root/secret.txt")
         let bad: Vec<model.Card> = [
-            clip_slide("gone", "gone.html", 0.0), clip_slide("folder", "folder.html", 0.0), clip_slide("link", "link.html", 0.0),
+            clip_slide("gone", "gone.html", 0.0), clip_slide("folder", "folder.html", 0.0),
             clip_slide("secret", "$root/secret.txt", 0.0), clip_card("none", .Artboard, 0.0), photo,
         ]
+        if has_link { bad.push(clip_slide("link", "link.html", 0.0)) }
         for card in bad {
             let board = model.Board {}
             let payload = ClipboardCards { source_folder: from.clone(), cards: [card.clone()] }

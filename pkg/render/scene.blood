@@ -189,6 +189,12 @@ pub struct SceneState {
     pub fps: f32 = 0.0
     /// The most of them the screen shows.
     pub screen_fps: f32 = 120.0
+    /// Whether the top-right FPS pill is shown (off by default).
+    pub show_fps: bool = false
+    /// True while the pointer hovers the selected card's connect port grip.
+    pub hovered_port: bool = false
+    /// Id of the HUD control under the pointer (used for toolbar tooltips and hover states).
+    pub hovered_hud: Option<view str> = .None
     pub status_toast: Option<view str> = .None
     /// What the pill of an update says, when there is one.
     pub update: Option<view str> = .None
@@ -417,8 +423,9 @@ priv fn draw_area(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, card: model.Card
     let theme: Theme = f.theme
     let r: SkRect = SkRect.of(card.rect())
     let px: f32 = f.px
-    put_rrect(mut c, r, 14.0, gfx.Paint.fill(theme.area_bg))
-    put_rrect(mut c, r, 14.0, dashed(gfx.Paint.stroke(theme.area_border, 1.25 * px), 6.0 * px, 5.0 * px))
+    let radius: f32 = card_corner(card, f.z)
+    put_rrect(mut c, r, radius, gfx.Paint.fill(theme.area_bg))
+    put_rrect(mut c, r, radius, dashed(gfx.Paint.stroke(theme.area_border, 1.25 * px), 6.0 * px, 5.0 * px))
 
     // Folder tab above the top left corner with the area's name. It lives in the `model.AREA_TAB` strip
     // at 100% and grows when zoomed out, so the name stays about 11 px.
@@ -551,7 +558,7 @@ priv fn draw_artboards(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, visible: [u
         let r: SkRect = SkRect.of(cards[i].rect())
         if r.is_empty() { continue }
         let page: u32 = if f.s.artboard_images.contains(cards[i].id) { 0 } else { tile_page(f, cards[i].id) }
-        spots.push(CardSpot { at: i, r, radius: fit_radius(r, 2.0 * f.px), shadow: r.width() * f.z > 20.0, page })
+        spots.push(CardSpot { at: i, r, radius: card_corner(cards[i], f.z), shadow: r.width() * f.z > 20.0, page })
     }
     stack_up(mut spots, f.px)
     let from: u64 = 0
@@ -769,7 +776,7 @@ priv fn draw_image_cards(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, visible: 
         spots.push(CardSpot {
             at: i,
             r,
-            radius: fit_radius(r, 8.0),
+            radius: card_corner(cards[i], f.z),
             shadow: screen_w >= (if moving { 64.0f32 } else { 36.0f32 }),
             code: codes && labels && cards[i].code is .Some(code) && !code.is_empty(),
             caption: captions && labels,
@@ -938,7 +945,7 @@ priv fn draw_note(f: SceneFrame, mut c: gfx.Canvas, mut ui: Ui, card: model.Card
     let idea: bool = card.kind is .Idea
     let bg: gfx.Color = if idea { theme.idea_bg } else { theme.note_bg }
     let border: gfx.Color = if idea { theme.idea_border } else { theme.note_border }
-    let radius: f32 = fit_radius(r, if idea { 4.0 } else { 10.0 })
+    let radius: f32 = card_corner(card, f.z)
     if card.w.to_f32() * f.z > 24.0 { soft_shadow(f, mut c, mut ui, r, radius, 8.0, 2.0, if idea { 0.10 } else { 0.07 }) }
     put_rrect(mut c, r, radius, gfx.Paint.fill(bg))
     put_rrect(mut c, r, radius, gfx.Paint.stroke(border, f.px))
@@ -1328,6 +1335,18 @@ priv fn union_rect(a: model.Rect, b: model.Rect) -> model.Rect {
 
 /// The corner radius Skia gives a rectangle asked for corners of `radius`: at most half a side.
 priv fn fit_radius(r: SkRect, radius: f32) -> f32 { std.f32.min(radius, std.f32.min(r.width(), r.height()) / 2.0) }
+
+/// The corner radius a card is drawn with, in world units at zoom `z`.
+priv fn card_corner(card: model.Card, z: f32) -> f32 {
+    let wanted: f32 = match card.kind {
+        .Note => 10.0,
+        .Idea => 4.0,
+        .Area => 14.0,
+        .Image => 8.0,
+        _ => 2.0 / std.f32.max(z, 1.0e-6),
+    }
+    fit_radius(SkRect.of(card.rect()), wanted)
+}
 
 /// Smooth freehand path through `pts` (two or more): quadratic curves between midpoints.
 priv fn smooth_path(pts: [Pt]) -> gfx.Path needs { sk.Lib } {

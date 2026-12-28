@@ -377,18 +377,31 @@ fn FileNet.load_page(mut n: FileNet, url: str, room: Room) -> Option<(PageKind, 
 }
 
 priv fn is_inside(path: str, folder: str) -> bool {
-    if folder == "" { return false }
-    folder == "/" || (path.len() > folder.len() && path.starts_with(folder) && path.byte(folder.len()) == '/')
+    let p = clean_path(path)
+    let f = clean_path(folder)
+    if f == "" { return false }
+    if std.os.target() is .Windows {
+        let pl = std.text.ascii_lower_str(p.clone())
+        let fl = std.text.ascii_lower_str(f.clone())
+        if fl.ends_with("/") { return pl.starts_with(fl) }
+        return pl.len() > fl.len() && pl.starts_with(fl) && pl.byte(fl.len()) == '/'
+    }
+    f == "/" || (p.len() > f.len() && p.starts_with(f) && p.byte(f.len()) == '/')
 }
 
 /// The real path of the nearest folder above `path` that exists.
 priv fn real_folder(path: str) -> str needs { std.sys.Fs } {
-    let at: str = std.path.normalize(path)
+    let at: str = clean_path(std.path.normalize(path))
     while at != "" {
         at = at[0..at.rfind("/") ?? 0].clone()
         if at == "" { break }
+        if at.len() == 2 && at.byte(1) == ':' { at.push("/") }
         let real: str = std.sys.Fs.resolve(at) catch { _ => "" }
-        if real != "" { return if real == "/" { "" } else { real } }
+        if real != "" {
+            let clean = clean_path(real)
+            return if clean == "/" { "" } else { clean }
+        }
+        if at.len() == 3 && at.byte(1) == ':' && at.byte(2) == '/' { break }
     }
     ""
 }

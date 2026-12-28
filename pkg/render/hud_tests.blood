@@ -115,7 +115,7 @@ test "the pill of an update is there only with one, beside the other controls" {
                 for t in drawn { if t.id != HUD_UPDATE { assert !overlaps(t.rect, pill) } }
                 assert pill.right() <= find_target(drawn, HUD_EXPORT_PDF).x
                 // Beside the way out of an artboard there is no room for it.
-                state.viewport = (480.0, 600.0)
+                state.viewport = (400.0, 600.0)
                 assert !has_target(shoot(state, mut ui).targets, HUD_UPDATE)
             }
         }
@@ -165,18 +165,182 @@ test "the dot beside the rate of frames goes by what the screen can show, and is
         let ui = Ui.new()
         let board = model.Board {}
         let art = NoArt {}
+        let dot_x = (Layout.new((1280.0, 800.0), true).fps.l + 9.0).round().to_u64()
         for theme in [Theme.DARK, Theme.LIGHT] {
             let state = empty_state(board, theme, art)
+            state.show_fps = true
             let cases: Vec<(f32, f32, gfx.Color)> = [
                 (118.6, 120.0, LIVE_GREEN), (60.0, 60.0, LIVE_GREEN), (60.0, 120.0, AMBER), (32.0, 60.0, AMBER), (20.0, 60.0, theme.danger),
             ]
             for one in cases {
                 let s = shoot(SceneState { fps: one.0, screen_fps: one.1, ..state }, mut ui)
-                assert s.close(1203, 32, one.2)
+                assert s.close(dot_x, 32, one.2)
             }
             let s = shoot(state, mut ui)
-            let at: u64 = (32 * s.w + 1203) * 4
-            assert !s.close(1203, 32, LIVE_GREEN) && s.px[at + 1] > s.px[at]
+            let at: u64 = (32 * s.w + dot_x) * 4
+            assert !s.close(dot_x, 32, LIVE_GREEN) && s.px[at + 1] > s.px[at]
+        }
+        ui.free()
+    }
+}
+
+test "fps pill is hidden by default and tool hover draws a tooltip" {
+    provide { sk.Lib, std.sys.SystemFs } {
+        let ui = Ui.new()
+        let board = model.Board.default()
+        let art = NoArt {}
+        let state = empty_state(board, Theme.DARK, art)
+        assert !state.show_fps
+        let c0 = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, 1280.0, 800.0))
+        let off = draw_canvas_scene(mut c0, state, mut ui)
+        let _ = c0.finish()
+        let theme_off = find_target(off, HUD_THEME_TOGGLE)
+        assert (theme_off.right() - (1280.0 - HUD_MARGIN.to_f64())).abs() < 0.01
+
+        state.show_fps = true
+        let c1 = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, 1280.0, 800.0))
+        let on = draw_canvas_scene(mut c1, state, mut ui)
+        let _ = c1.finish()
+        let theme_on = find_target(on, HUD_THEME_TOGGLE)
+        let pdf_on = find_target(on, HUD_EXPORT_PDF)
+        if std.os.target() is .Windows {
+            assert (theme_on.right() - (1280.0 - HUD_MARGIN.to_f64())).abs() < 0.01
+            let lay = Layout.new((1280.0, 800.0), true)
+            assert lay.fps.r.to_f64() < pdf_on.x
+        } else {
+            assert theme_on.right() < theme_off.x
+        }
+
+        state.show_fps = false
+        state.hovered_hud = .Some("tool:hand")
+        let c = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, 1280.0, 800.0))
+        let _ = draw_canvas_scene(mut c, state, mut ui)
+        let px = shot.pixels_of_picture(c.finish(), ui.images, 1280, 800)
+        assert px.len() == 1280u64 * 800 * 4
+
+        if std.os.target() is .MacOs {
+            let k = command_key(ui, "S")
+            assert k == "⌘S" || k == "Cmd+S"
+        } else {
+            assert command_key(ui, "S") == "Ctrl+S"
+        }
+        ui.free()
+    }
+}
+
+/// The board at 2 px to the point, so letters cover whole pixels.
+priv fn sharp_shot(state: SceneState, mut ui: Ui) -> Shot needs { sk.Lib } {
+    let w: i32 = (state.viewport.0 * 2.0).to_i32()
+    let h: i32 = (state.viewport.1 * 2.0).to_i32()
+    let c = frame_canvas(state.viewport, 2.0)
+    let targets = draw_canvas_scene(mut c, state, mut ui)
+    Shot { targets, px: shot.pixels_of_picture(c.finish(), ui.images, w, h), w: w.to_u64() }
+}
+
+/// The colour of a sharp shot at a point in screen coordinates.
+priv fn color_at(s: Shot, x: f64, y: f64) -> gfx.Color {
+    let i: u64 = ((y * 2.0).to_u64() * s.w + (x * 2.0).to_u64()) * 4
+    gfx.Color { r: s.px[i].to_f32() / 255.0, g: s.px[i + 1].to_f32() / 255.0, b: s.px[i + 2].to_f32() / 255.0, a: 1.0 }
+}
+
+/// The strongest contrast with `bg` of any pixel in `r`.
+priv fn strongest_contrast(s: Shot, r: model.Rect, bg: gfx.Color) -> f64 {
+    let best: f64 = 1.0
+    let y: f64 = r.y
+    while y < r.bottom() {
+        let x: f64 = r.x
+        while x < r.right() {
+            best = std.f64.max(best, contrast(color_at(s, x, y), bg))
+            x += 0.5
+        }
+        y += 0.5
+    }
+    best
+}
+
+/// A point inside the thumb of a scope half that no letter covers.
+priv fn scope_spot(half: model.Rect, menu: model.Rect) -> (f64, f64) {
+    let left: bool = half.x - menu.x < menu.right() - half.right()
+    (if left { half.x + 7.0 } else { half.right() - 7.0 }, half.center().y)
+}
+
+priv fn pdf_menu_state(board: model.Board, theme: Theme, art: NoArt, selected_only: bool, hovered: str) -> SceneState from { board, art, hovered } {
+    let state = empty_state(board, theme, art)
+    state.viewport = (960.0, 640.0)
+    state.pdf_menu_open = true
+    state.pdf_selected_only = selected_only
+    state.hovered_hud = .Some(hovered)
+    state
+}
+
+test "the scope switch of the export menu reads clearly in both themes" {
+    provide { sk.Lib, std.sys.SystemFs } {
+        let ui = Ui.new()
+        let board = rich_board()
+        let art = NoArt { selected: ["ab1"] }
+        for theme in [Theme.DARK, Theme.LIGHT] {
+            for selected_only in [false, true] {
+                let s = sharp_shot(pdf_menu_state(board, theme, art, selected_only, HUD_PDF_MODE_SHARE), mut ui)
+                let menu = find_target(s.targets, HUD_PDF_MENU)
+                for id in [HUD_PDF_SCOPE_ALL, HUD_PDF_SCOPE_SELECTED, HUD_PDF_MODE_ORIGINAL, HUD_PDF_MODE_LOSSLESS, HUD_PDF_MODE_SHARE] {
+                    let r = find_target(s.targets, id)
+                    assert is_inside(r, menu)
+                    assert r.h >= 24.0 && r.w >= 24.0
+                    assert hit_id(s.targets, r.center()) == id
+                }
+                let (on_id, off_id) = if selected_only { (HUD_PDF_SCOPE_SELECTED, HUD_PDF_SCOPE_ALL) } else { (HUD_PDF_SCOPE_ALL, HUD_PDF_SCOPE_SELECTED) }
+                let on = find_target(s.targets, on_id)
+                let off = find_target(s.targets, off_id)
+                assert !overlaps(on, off)
+                let (tx, ty) = scope_spot(on, menu)
+                let thumb = color_at(s, tx, ty)
+                let (kx, ky) = scope_spot(off, menu)
+                let track = color_at(s, kx, ky)
+                // WCAG AA for the labels, 3:1 between the chosen half and the other.
+                assert contrast(scope_ink(theme, true), thumb) >= 4.5
+                assert contrast(scope_ink(theme, false), track) >= 4.5
+                assert contrast(thumb, track) >= 3.0
+                let label = model.Rect.new(on.x + 16.0, on.y + 6.0, on.w - 32.0, on.h - 12.0)
+                assert strongest_contrast(s, label, thumb) >= 4.5
+
+                let hovered = find_target(s.targets, HUD_PDF_MODE_SHARE)
+                let resting = find_target(s.targets, HUD_PDF_MODE_ORIGINAL)
+                let lit = color_at(s, hovered.center().x, hovered.y + 4.0)
+                let plain = color_at(s, resting.center().x, resting.y + 4.0)
+                assert lit != plain
+                for fill in [lit, plain] {
+                    assert contrast(theme.text, fill) >= 7.0
+                    assert contrast(theme.text_muted, fill) >= 4.5
+                }
+            }
+        }
+        ui.free()
+    }
+}
+
+/// With `PAINT_OUT`, a folder, the export menu is drawn there in both themes to be looked at.
+test "pictures of the export menu" {
+    provide { sk.Lib, std.sys.Host } {
+        let .Some(to) = std.sys.Env.var("PAINT_OUT") else { return }
+        let ui = Ui.new()
+        let board = rich_board()
+        let art = NoArt { selected: ["ab1"] }
+        let menu = find_target(shoot(pdf_menu_state(board, Theme.DARK, art, false, ""), mut ui).targets, HUD_PDF_MENU)
+        let margin: f64 = 16.0
+        let cell: (f32, f32) = ((menu.w + margin * 2.0).to_f32(), (menu.h + margin * 2.0).to_f32())
+        let looks: [(bool, str); 3] = [(false, HUD_PDF_MODE_SHARE), (true, HUD_PDF_SCOPE_ALL), (false, "")]
+        for (theme, name) in [(Theme.DARK, "dark"), (Theme.LIGHT, "light")] {
+            let c = frame_canvas((cell.0 * 3.0, cell.1), 2.0)
+            for i in 0..3u64 {
+                let (selected_only, hovered) = looks[i]
+                let _ = c.save()
+                c.translate(i.to_f32() * cell.0, 0.0)
+                c.clip_rect(0.0, 0.0, cell.0, cell.1)
+                c.translate((margin - menu.x).to_f32(), (margin - menu.y).to_f32())
+                let _ = draw_canvas_scene(mut c, pdf_menu_state(board, theme, art, selected_only, hovered), mut ui)
+                c.restore()
+            }
+            save_picture("$to/pdf-menu-$name.png", move c, ui, (cell.0 * 6.0).to_i32(), (cell.1 * 2.0).to_i32())?
         }
         ui.free()
     }

@@ -243,6 +243,7 @@ pub fn on_wake(info: u64) needs { Sys } {
 /// is read make one event.
 pub fn wake() needs { Waker } {
     if std.os.target() is .Linux { Waker.ring() }
+    if std.os.target() is .Windows { Waker.win_ring() }
     if std.os.target() is .MacOs {
         let at = match Waker.class(c"BmacState") {
             .Some(c) => Waker.extra(c)
@@ -266,10 +267,12 @@ pub fn wake() needs { Waker } {
 pub fn now_ns() -> u64 needs { Waker } {
     if std.os.target() is .MacOs {
         Waker.uptime(CLOCK_UPTIME_RAW)
-    } else {
+    } else if std.os.target() is .Linux {
         let t = TimeSpec { seconds: 0, nanos: 0 }
         let _ = Waker.clock(1, mut t)
         t.seconds.to_u64() * 1_000_000_000 + t.nanos.to_u64()
+    } else {
+        std.perf.now_ns()
     }
 }
 
@@ -277,7 +280,10 @@ pub fn now_ns() -> u64 needs { Waker } {
 
 /// Frames per second of the screen the window is on.
 pub fn refresh_rate() -> f64 needs { Sys } {
-    if std.os.target() is .MacOs { screen_rate() } else { Win.rate() }
+    if std.os.target() is .MacOs { screen_rate() }
+    else if std.os.target() is .Windows { Win32.refresh_rate() }
+    else if std.os.target() is .Linux { Win.rate() }
+    else { 60.0 }
 }
 
 priv fn screen_rate() -> f64 needs { Sys } {
@@ -349,7 +355,11 @@ pub fn on_tick(this: Obj, cmd: Sel, sender: Obj) needs { Sys } {
 }
 
 /// Asks for one `RedrawRequested`, at the pace of the display.
-pub fn request_redraw() needs { Sys } { if std.os.target() is .MacOs { ask_redraw() } else { Win.redraw() } }
+pub fn request_redraw() needs { Sys } {
+    if std.os.target() is .MacOs { ask_redraw() }
+    else if std.os.target() is .Windows { Win32.request_redraw() }
+    else if std.os.target() is .Linux { Win.redraw() }
+}
 
 fn ask_redraw() needs { Sys } {
     if with_shell({ s => s.window is .None || s.redraw_pending }) { return }

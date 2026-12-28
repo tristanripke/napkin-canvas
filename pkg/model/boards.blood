@@ -286,7 +286,7 @@ priv fn changed_ms(data_dir: str, project: str) -> Option<u64> needs { std.sys.F
 
 /// Folders skipped by `find_boards` wherever they are: nobody keeps a deck in them, and they
 /// are where most of a disk's files are.
-priv const NEVER_SEARCHED: [str; 4] = ["node_modules", "target", "Library", "Applications"]
+priv const NEVER_SEARCHED: [str; 5] = ["node_modules", "target", "Library", "Applications", "AppData"]
 
 /// Every folder under `root`, at most `max_depth` folders down, that holds a board (has a
 /// `.canvas-data/projects` folder). Hidden folders and links are not followed.
@@ -324,7 +324,7 @@ pub fn new_boards_dir() -> Option<str> needs { std.sys.Env } {
 pub fn new_board_problem(place: str, name: str) -> Option<str> needs { std.sys.Fs } {
     let wanted: str = trimmed(name)
     if wanted.len() == 0 { return .Some("Give the board a name.") }
-    if wanted.contains("/") || wanted.contains(":") || wanted.contains("\0") {
+    if wanted.contains("/") || wanted.contains("\\") || wanted.contains(":") || wanted.contains("\0") {
         return .Some("A name cannot contain / or :")
     }
     if wanted.starts_with(".") { return .Some("A name that starts with a dot would make a hidden folder.") }
@@ -346,8 +346,15 @@ pub fn free_board_name(place: str, name: str) -> str needs { std.sys.Fs } {
 
 /// The user's home folder.
 pub fn home_dir() -> Option<str> needs { std.sys.Env } {
-    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
-    if home.len() == 0 { .None } else { .Some(home) }
+    if std.sys.Env.var("HOME") is .Some(home) && home.len() > 0 { return .Some(home) }
+    if std.os.target() is .Windows {
+        if std.sys.Env.var("USERPROFILE") is .Some(profile) && profile.len() > 0 { return .Some(profile) }
+        if std.sys.Env.var("HOMEDRIVE") is .Some(drive) && std.sys.Env.var("HOMEPATH") is .Some(path) {
+            let joined: str = "$drive$path"
+            if joined.len() > 0 { return .Some(joined) }
+        }
+    }
+    .None
 }
 
 /// `path` as a person would write it: `~/Documents/deck` for a folder in their home.

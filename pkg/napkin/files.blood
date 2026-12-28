@@ -1,7 +1,7 @@
 /// Paths the commands are given.
 namespace napkin
 
-fn file_name(path: str) -> str { (try std.path.file_name(path)).ok() ?? path.clone() }
+fn file_name(path: str) -> str { (try std.path.file_name_in(std.path.host_flavor(), path)).ok() ?? path.clone() }
 
 /// `path` from the root with links followed. It must exist.
 fn canonical(path: str) -> str needs { std.sys.Fs, Sys } fails { std.sys.IoError } {
@@ -36,18 +36,24 @@ fn is_a(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs, Sys } {
 /// `path` from the root, with `.` and doubled slashes taken out and `..` left alone.
 fn absolute(path: str) -> str needs { std.sys.FsSys } {
     if path.is_empty() { return path.clone() }
-    let whole = path.clone()
-    if !path.starts_with("/") {
-        let here = (try std.sys.cwd()).ok() ?? return path.clone()
-        whole = "$here/$path"
+    let clean = doc.clean_path(path)
+    let whole = clean.clone()
+    if !doc.is_absolute_path(clean) {
+        let here = doc.clean_path((try std.sys.cwd()).ok() ?? return path.clone())
+        whole = if here.ends_with("/") { "$here$clean" } else { "$here/$clean" }
     }
     let kept: Vec<str> = []
     for part in whole.split("/") {
         if !part.is_empty() && part != "." { kept.push(part.clone()) }
     }
-    let out = "/${std.text.join(kept, "/")}"
-    if whole.starts_with("//") && !whole.starts_with("///") { out = "/$out" }
-    if !kept.is_empty() && (whole.ends_with("/") || whole.ends_with("/.")) { out.push("/") }
+    let drive = !kept.is_empty() && kept[0].len() == 2 && kept[0].byte(1) == ':'
+    let out = if drive {
+        if kept.len() == 1 { "${kept[0]}/" } else { std.text.join(kept, "/") }
+    } else {
+        "/${std.text.join(kept, "/")}"
+    }
+    if !drive && whole.starts_with("//") && !whole.starts_with("///") { out = "/$out" }
+    if !kept.is_empty() && !(drive && kept.len() == 1) && (whole.ends_with("/") || whole.ends_with("/.")) { out.push("/") }
     out
 }
 

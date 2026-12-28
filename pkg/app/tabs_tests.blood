@@ -266,7 +266,7 @@ test "a pulled tab moves, a pressed one shows, and the front one has its menu" {
 fn lay_out(mut s: Screens, width: f64) needs { AppServices } {
     s.sync_strip()
     let c = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, width.to_f32(), 900.0))
-    s.strip.paint_in(mut c, mut s.ui, .Dark, (width, 900.0), 90.0)
+    s.strip.paint_in(mut c, mut s.ui, .Dark, (width, 900.0), 90.0, width, false)
     let _ = c.finish()
 }
 

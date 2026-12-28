@@ -63,16 +63,25 @@ test "a frame follows the size of its element" {
 test "frames show files of the board's folder and nothing else" {
     provide { sk.Lib, std.sys.Host } {
         std.r#test.with_temp_dir("frames", { dir: str =>
-            let root: str = std.sys.Fs.resolve(dir)?
+            let root: str = clean_path(std.sys.Fs.resolve(dir)?)
             put("$root/out/secret.html", "<p class=s>secret")?
             put("$root/deck/sub/kid.html", "<link rel=stylesheet href=kid.css><p class=k>kid<iframe id=in src='../../out/secret.html'></iframe><iframe id=up src='../top.html'></iframe>")?
             put("$root/deck/sub/kid.css", ".k{width:77px}")?
             put("$root/deck/top.html", "<p class=t style='width:5px'>top")?
             put("$root/deck/notes.txt", "notes")?
-            std.sys.Fs.symlink("$root/out/secret.html", "$root/deck/link.html")?
-            std.sys.Fs.symlink("$root/out", "$root/deck/folder")?
+            let linked = (try std.sys.Fs.symlink("$root/out/secret.html", "$root/deck/link.html")).is_ok()
+                && (try std.sys.Fs.symlink("$root/out", "$root/deck/folder")).is_ok()
+            let items: Vec<(str, str)> = [
+                ("kid", "sub/kid.html"), ("abs", url_of_path("$root/out/secret.html")), ("up", "../out/secret.html"),
+                ("txt", "notes.txt"), ("net", "https://example.com/"), ("enc", "%2e%2e/out/secret.html"),
+            ]
+            if linked {
+                items.push(("link", "link.html"))
+                items.push(("dir", "folder/secret.html"))
+                items.push(("none", "folder/none.html"))
+            }
             let frames = ""
-            for (id, src) in [("kid", "sub/kid.html"), ("abs", "file://$root/out/secret.html"), ("up", "../out/secret.html"), ("link", "link.html"), ("dir", "folder/secret.html"), ("none", "folder/none.html"), ("txt", "notes.txt"), ("net", "https://example.com/"), ("enc", "%2e%2e/out/secret.html")] {
+            for (id, src) in items {
                 frames.push("<iframe id=$id src='$src'></iframe>")
             }
             put("$root/deck/a.html", frames)?
@@ -83,13 +92,13 @@ test "frames show files of the board's folder and nothing else" {
             let .Some(kid) = framed(d, "kid") else { assert false; return }
             assert framed(kid, "in").is_none() && width_in(kid, "up", "t") == 5.0
             // A file that is not there and one that is get the same answer.
-            assert refused(d, "only files in the folder of its board") == 7
+            assert refused(d, "only files in the folder of its board") == (if linked { 7 } else { 4 })
             assert refused(d, "network access is disabled") == 1 && refused(d, ".html, .svg and image files only") == 1
             for f in ["a.html", "sub/kid.html", "sub/kid.css", "top.html"] { assert f == "a.html" || d.depends_on("$root/deck/$f") }
             assert !d.depends_on("$root/out/secret.html")
             d.free()
             // `<base>` moves URLs, not the folder.
-            put("$root/deck/b.html", "<base href='file://$root/out/'><iframe id=x src='secret.html'></iframe>")?
+            put("$root/deck/b.html", "<base href='${url_of_path("$root/out")}/'><iframe id=x src='secret.html'></iframe>")?
             let b = ArtboardDoc.from_file(mut e, "$root/deck/b.html", [900, 900], 1.0)?
             assert b.frames.is_empty() && refused(b, "only files in the folder") == 1
             b.free()

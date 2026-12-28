@@ -1,0 +1,107 @@
+/// The parts of the window frame that Windows leaves to the program when it draws its own title
+/// bar: the minimize, maximize or restore and close buttons, and on Windows 10 the top edge.
+/// Windows hit-tests the buttons (`pkg/win/native/win32_frame.c`), so they have no hit targets.
+namespace render
+
+priv const CLOSE_RED: gfx.Color = gfx.rgb(0xc42b1c)
+priv const GLYPH: f32 = 10.0
+
+@derive(Copy, Eq)
+pub enum CaptionButton { Minimize, Maximize, Close }
+
+pub struct WindowFrame {
+    pub width: f32
+    pub height: f32
+    /// Where the first button begins and how wide each is, in points.
+    pub buttons_left: f32
+    pub button_width: f32
+    pub theme: Theme
+    pub hot: Option<CaptionButton> = .None
+    pub pressed: Option<CaptionButton> = .None
+    pub maximized: bool = false
+    pub active: bool = true
+    /// Windows 10: the program draws the top edge, in the accent colour when the person chose one.
+    pub edge: bool = false
+    pub accent: Option<gfx.Color> = .None
+    /// Pixels per point: the glyphs and the edge fall on whole pixels.
+    pub scale: f32 = 1.0
+}
+
+pub fn draw_window_frame(mut c: gfx.Canvas, f: WindowFrame) needs { sk.Lib } {
+    let scale: f32 = if f.scale > 0.0 { f.scale } else { 1.0 }
+    if f.edge {
+        let color: gfx.Color = if f.active {
+            match f.accent {
+                .Some(a) => a
+                .None => f.theme.hud_border
+            }
+        } else {
+            f.theme.hud_border.fade(0.6)
+        }
+        put_rect(mut c, SkRect.xywh(0.0, 0.0, f.width, 1.0 / scale), gfx.Paint.fill(color))
+    }
+    let order: [CaptionButton; 3] = [.Minimize, .Maximize, .Close]
+    for i in 0..order.len() {
+        let which: CaptionButton = order[i]
+        let cell: SkRect = SkRect.xywh(f.buttons_left + f.button_width * i.to_f32(), 0.0, f.button_width, f.height)
+        let hot: bool = f.hot == .Some(which)
+        let down: bool = hot && f.pressed == .Some(which)
+        if cell_fill(f, which, hot, down) is .Some(fill) { put_rect(mut c, cell, gfx.Paint.fill(fill)) }
+        draw_caption_glyph(mut c, f, scale, which, cell, glyph_color(f, which, hot, down))
+    }
+}
+
+priv fn cell_fill(f: WindowFrame, which: CaptionButton, hot: bool, down: bool) -> Option<gfx.Color> {
+    if !hot { return .None }
+    if which == .Close { return .Some(if down { CLOSE_RED.fade(0.9) } else { CLOSE_RED }) }
+    let dark: bool = f.theme.is_dark()
+    let a: f32 = if down { if dark { 0.042 } else { 0.024 } } else { if dark { 0.061 } else { 0.037 } }
+    .Some(f.theme.text.fade(a))
+}
+
+priv fn glyph_color(f: WindowFrame, which: CaptionButton, hot: bool, down: bool) -> gfx.Color {
+    if which == .Close && hot { return PURE_WHITE.fade(if down { 0.7 } else { 1.0 }) }
+    if down { return f.theme.text.fade(if f.theme.is_dark() { 0.79 } else { 0.62 }) }
+    if !f.active && !hot { return f.theme.text.fade(0.36) }
+    f.theme.text
+}
+
+/// `v` moved to where a line `px` pixels thick covers whole pixels.
+priv fn on_pixel(v: f32, scale: f32, px: f32) -> f32 {
+    let odd: f32 = if px.to_i64() % 2 == 1 { 0.5 } else { 0.0 }
+    ((v * scale - odd).round() + odd) / scale
+}
+
+priv fn draw_caption_glyph(mut c: gfx.Canvas, f: WindowFrame, scale: f32, which: CaptionButton, cell: SkRect, color: gfx.Color) needs { sk.Lib } {
+    let px: f32 = std.f32.max(scale.floor(), 1.0)
+    let line: gfx.Paint = gfx.Paint.stroke(color, px / scale)
+    let half: f32 = (GLYPH * scale).round() / scale / 2.0
+    let l: f32 = on_pixel(cell.cx() - half, scale, px)
+    let r: f32 = on_pixel(cell.cx() + half, scale, px)
+    let t: f32 = on_pixel(cell.cy() - half, scale, px)
+    let b: f32 = on_pixel(cell.cy() + half, scale, px)
+    match which {
+        .Minimize => {
+            let mid: f32 = on_pixel(cell.cy(), scale, px)
+            c.draw_line(l, mid, r, mid, line)
+        }
+        .Maximize => if f.maximized { draw_restore(mut c, l, t, r, b, scale, line) } else { put_rrect(mut c, SkRect { l, t, r, b }, 1.0, line) }
+        .Close => {
+            c.draw_line(l, t, r, b, line)
+            c.draw_line(l, b, r, t, line)
+        }
+    }
+}
+
+/// The front square, and of the one behind it only the top and right edges.
+priv fn draw_restore(mut c: gfx.Canvas, l: f32, t: f32, r: f32, b: f32, scale: f32, line: gfx.Paint) needs { sk.Lib } {
+    let o: f32 = (2.0 * scale).round() / scale
+    put_rrect(mut c, SkRect { l, t: t + o, r: r - o, b }, 1.0, line)
+    let back: gfx.Path = gfx.Path.new()
+    back.move_to(l + o, t + o)
+    back.line_to(l + o, t)
+    back.line_to(r, t)
+    back.line_to(r, b - o)
+    back.line_to(r - o, b - o)
+    c.draw_path(back, line)
+}

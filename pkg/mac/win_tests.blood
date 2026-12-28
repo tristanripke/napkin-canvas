@@ -1,0 +1,40 @@
+namespace mac
+
+test "Windows scan codes and virtual keys translate to mac.KeyEvent" {
+    let pressed_a = win_key_event(0x1E, 0x41, 1 | 4, "a")
+    assert pressed_a.physical_key == .Code(.KeyA)
+    assert pressed_a.logical_key == .Character("a")
+    assert pressed_a.text == .Some("a")
+    assert pressed_a.state == .Pressed && !pressed_a.repeat
+
+    let ctrl_z = win_key_event(0x2C, 0x5A, 1, "")
+    assert ctrl_z.physical_key == .Code(.KeyZ)
+    assert ctrl_z.logical_key == .Character("z")
+    assert ctrl_z.text is .None
+
+    let del = win_key_event(0xE053, 0x2E, 1, "")
+    assert del.physical_key == .Code(.Delete)
+    assert del.logical_key == .Named(.Delete)
+    assert del.text is .None
+
+    let ctrl_mod = win_modifiers(2)
+    assert ctrl_mod.meta && !ctrl_mod.control
+}
+
+test "Windows title bar hit test separates resize band, caption buttons, tabs and drag area" {
+    if std.os.target() is .Windows {
+        provide { Sys } {
+            let taken: [f64; 4] = [12.0, 0.0, 120.0, 40.0]
+            assert Win32.hit_test_title(1000, 2, 2, 1.0, 40.0, 6, 6, 0, taken) == 13
+            assert Win32.hit_test_title(1000, 500, 2, 1.0, 40.0, 6, 6, 0, taken) == 12
+            assert Win32.hit_test_title(1000, 998, 2, 1.0, 40.0, 6, 6, 0, taken) == 14
+            assert Win32.hit_test_title(1000, 999, 0, 1.0, 40.0, 6, 6, 1, taken) == 20
+            assert Win32.hit_test_title(1000, 500, 45, 1.0, 40.0, 6, 6, 0, taken) == 1
+            assert Win32.hit_test_title(1000, 50, 20, 1.0, 40.0, 6, 6, 0, taken) == 1
+            assert Win32.hit_test_title(1000, 500, 20, 1.0, 40.0, 6, 6, 0, taken) == 2
+            assert Win32.hit_test_title(1000, 880, 20, 1.0, 40.0, 6, 6, 0, taken) == 8
+            assert Win32.hit_test_title(1000, 930, 20, 1.0, 40.0, 6, 6, 0, taken) == 9
+            assert Win32.hit_test_title(1000, 980, 20, 1.0, 40.0, 6, 6, 0, taken) == 20
+        }
+    }
+}

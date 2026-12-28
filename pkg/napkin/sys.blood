@@ -3,19 +3,28 @@ namespace napkin
 
 extern service Sys {
     /// The third argument C sees, the buffer's length, is one `realpath` does not take.
-    fn realpath(path: std.ffi.CStr, mut out: [u8]) -> u64 = "realpath"
+    @target(os: "macos")
+    fn realpath_mac(path: std.ffi.CStr, mut out: [u8]) -> u64 = "realpath"
+    @target(os: "linux")
+    fn realpath_linux(path: std.ffi.CStr, mut out: [u8]) -> u64 = "realpath"
 }
 
 /// `PATH_MAX` of Linux, the larger one.
 const PATH_BYTES: u64 = 4096
 
 /// `path` as the system names it, which on a Mac includes the letter case on disk.
-fn real_path(path: str) -> Option<str> needs { Sys } {
+fn real_path(path: str) -> Option<str> needs { std.sys.Fs, Sys } {
+    if std.os.target() is .Windows {
+        let resolved = std.sys.Fs.resolve(path) catch { _ => return .None }
+        let _ = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(resolved)) catch { _ => return .None }
+        return .Some(doc.clean_path(resolved))
+    }
     let out: Vec<u8> = []
     for _ in 0..PATH_BYTES { out.push(0) }
     provide { std.mem.Arena } {
         let given = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return .None }
-        if Sys.realpath(given, mut out) == 0 { return .None }
+        let ok = if std.os.target() is .MacOs { Sys.realpath_mac(given, mut out) } else { Sys.realpath_linux(given, mut out) }
+        if ok == 0 { return .None }
     }
     let end: u64 = 0
     while end < out.len() && out[end] != 0 { end += 1 }

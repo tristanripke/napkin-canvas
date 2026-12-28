@@ -39,10 +39,76 @@ jobs:
           "$napkin" --version
           "$napkin" shot examples/demo-deck/01-cover.html -o "$RUNNER_TEMP/cover.png"
           "$napkin" pdf examples/demo-deck -o "$RUNNER_TEMP/deck.pdf"
+      - name: Upload macOS release files
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-macos
+          path: target/release-files/*
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Blood
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path workspace.blood -Pattern 'toolchain:\s*"([^"]+)"').Matches[0].Groups[1].Value
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1' -OutFile "$env:RUNNER_TEMP\blood-install.ps1"
+          pwsh -File "$env:RUNNER_TEMP\blood-install.ps1" -Version $ver
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: pwsh -File scripts/release.ps1
+        shell: pwsh
+      - name: The tag is the version of the program
+        shell: pwsh
+        run: |
+          $got = (@(target\release\cli\napkin.com --version)[0])
+          $want = "napkin " + $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($got -ne $want) { throw "expected '$want', got '$got'" }
+      - name: Smoke test, as install.ps1 installs it
+        shell: pwsh
+        run: |
+          $env:NAPKIN_DOWNLOAD = "$PWD\target\release-files"
+          $env:NAPKIN_INSTALL_DIR = "$env:RUNNER_TEMP\napkin-install"
+          pwsh -File install.ps1
+          $napkin = "$env:RUNNER_TEMP\napkin-install\cli\napkin.com"
+          & $napkin --version
+          & $napkin shot examples/demo-deck/01-cover.html -o "$env:RUNNER_TEMP\cover.png"
+          & $napkin pdf examples/demo-deck -o "$env:RUNNER_TEMP\deck.pdf"
+      - name: Upload Windows release files
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows
+          path: target/release-files/*
+
+  publish:
+    name: Draft release
+    needs: [release, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-macos
+          path: dist-macos
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-windows
+          path: dist-windows
+      - name: Combine release files and SHA256SUMS
+        run: |
+          mkdir -p dist
+          cp dist-macos/*.zip dist-windows/*.zip dist-windows/SHA256SUMS-windows.txt dist/
+          cat dist-macos/SHA256SUMS dist-windows/SHA256SUMS-windows.txt > dist/SHA256SUMS
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Napkin Canvas ${GITHUB_REF_NAME#v}" --notes "" \
-            target/release-files/* install.sh
+            dist/* install.sh install.ps1

@@ -34,7 +34,7 @@ priv fn all_refused() needs { mac.Metal } {
 test "Metal draws quads, copies pixels and refuses what does not fit" {
     provide { mac.Metal } {
         if !(std.os.target() is .MacOs) {
-            if !(std.os.target() is .Linux) { all_refused() }
+            if !(std.os.target() is .Linux | .Windows) { all_refused() }
             return
         }
         let device = new_device()

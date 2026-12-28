@@ -94,7 +94,13 @@ priv const P_EDGE: u64 = 4
 pub fn Gpu.new(device: u64, queue: u64) -> Gpu needs { Metal } fails { GpuError } {
     if device == 0 || queue == 0 { fail GpuError.Refused("no graphics device") }
     let why = ""
-    let library = if std.os.target() is .MacOs { mac.metal.new_library(device, PROGRAM, mut why) } else { mac.metal.new_library_of_words(device, PROGRAM_SPIRV) }
+    let library = if std.os.target() is .MacOs {
+        mac.metal.new_library(device, PROGRAM, mut why)
+    } else if std.os.target() is .Windows {
+        mac.metal.new_library(device, PROGRAM_HLSL, mut why)
+    } else {
+        mac.metal.new_library_of_words(device, PROGRAM_SPIRV)
+    }
     if library == 0 { fail GpuError.Refused(if why.is_empty() { "it cannot run the programs" } else { why }) }
     let pipes: Vec<u64> = []
     for (v, f, format, how) in [
@@ -203,6 +209,8 @@ priv fn made_of(queue: u64, i: gfx.Image, raw: u64, w: i32, h: i32, mipmapped: b
 }
 /// Its texture, for tests.
 pub fn Made.raw(m: Made) -> u64 { m.t.raw }
+/// Logical size of the image.
+pub fn Made.size(m: Made) -> (i32, i32) { (m.image.w, m.image.h) }
 pub fn Made.free(m: Made) needs { mac.Metal } { mac.metal.free(m.t.raw) }
 
 /// Has the image under its number until `drop_image` or `keep_only`. Images nobody gives are fetched from

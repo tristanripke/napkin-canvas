@@ -8,10 +8,10 @@ priv fn is_edit_key(key: mac.NamedKey) -> bool {
 }
 
 /// Applies `key` with the modifiers of the system: on macOS Cmd goes to the end of the line and Alt by words,
-/// on Linux Ctrl goes by words; Shift extends the selection. The left and right arrows go where they point, also in text that
+/// on Windows and Linux Ctrl goes by words; Shift extends the selection. The left and right arrows go where they point, also in text that
 /// runs right to left.
 priv fn edit_text(mut e: src.InlineTextEditor, key: mac.NamedKey, primary: bool, shift: bool, alt: bool) {
-    let (to_ends, by_words) = if std.os.target() is .Linux { (false, primary) } else { (primary, alt) }
+    let (to_ends, by_words) = if !(std.os.target() is .MacOs) { (false, primary) } else { (primary, alt) }
     let back = if e.is_rtl() { key is .ArrowRight } else { key is .ArrowLeft }
     match key {
         .Backspace => {

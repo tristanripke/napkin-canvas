@@ -350,14 +350,23 @@ priv fn draw_home_footer(h: Home, mut c: gfx.Canvas, mut ui: Ui, mut out: Vec<Hu
     put_rect(mut c, SkRect { l: 0.0, t: top, r: vw, b: vh }, gfx.Paint.fill(h.theme.canvas_bg))
     home_rule(h, mut c, top)
     let font: sk.Font = ui_font(ui, 12.0, .Regular)
-    home_text(h, mut c, mut ui, "Connect an agent", x0, cy, font, muted)
-    let x: f32 = x0 + text_width(mut ui, font, "Connect an agent") + 12.0
-    for i in 0..h.v.connect.len() {
-        let label: str = "Copy for ${lower_first(h.v.connect[i].client)}"
+    let x: f32 = x0
+    if h.v.connect.len() == 1 {
+        let label: str = "Copy agent instructions"
         let bw: f32 = button_width(mut ui, label)
         if x + bw > x0 + w { return }
-        home_button(h, mut c, mut ui, SkRect.xywh(x, cy - 14.0, bw, 28.0), label, "$HOME_CONNECT_PREFIX$i", .Plain, mut out)
+        home_button(h, mut c, mut ui, SkRect.xywh(x, cy - 14.0, bw, 28.0), label, "${HOME_CONNECT_PREFIX}0", .Plain, mut out)
         x += bw + 8.0
+    } else if h.v.connect.len() > 1 {
+        home_text(h, mut c, mut ui, "Connect an agent", x0, cy, font, muted)
+        x = x0 + text_width(mut ui, font, "Connect an agent") + 12.0
+        for i in 0..h.v.connect.len() {
+            let label: str = "Copy for ${lower_first(h.v.connect[i].client)}"
+            let bw: f32 = button_width(mut ui, label)
+            if x + bw > x0 + w { return }
+            home_button(h, mut c, mut ui, SkRect.xywh(x, cy - 14.0, bw, 28.0), label, "$HOME_CONNECT_PREFIX$i", .Plain, mut out)
+            x += bw + 8.0
+        }
     }
     let enter: str = command_key(ui, "Enter")
     let new_key: str = command_key(ui, "N")

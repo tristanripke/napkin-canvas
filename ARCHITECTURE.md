@@ -1,6 +1,6 @@
 # Napkin Canvas Architecture
 
-A native canvas for HTML artboards, written in [Blood](https://blood-lang.org). One program holds the app for macOS and Linux, a headless server, an MCP bridge and the file commands. It has its own HTML and CSS engine; there is no browser and no JavaScript runtime in it.
+A native canvas for HTML artboards, written in [Blood](https://blood-lang.org). One program holds the app for macOS, Linux and Windows, a headless server, an MCP bridge and the file commands. It has its own HTML and CSS engine; there is no browser and no JavaScript runtime in it.
 
 ## Core design principles
 
@@ -18,6 +18,7 @@ Three things come from outside:
 - **The system** (`pkg/sk`): numbers that threads share, memory given back and, on macOS, where words are hyphenated. A few lines of C (`pkg/sk/native/shared.c`), because Blood has no variables that belong to the whole process, and calls of CoreFoundation.
 - **AppKit and Metal** (`pkg/mac`): the window, input events, input methods, menus, dialogs, the clipboard, and Metal in small calls. All of it is Blood that sends messages through the Objective-C runtime. Beside them is ImageIO, the system's reader of picture files, for image cards alone: pictures in pages are read by `pix` on every system.
 - **X11 and Vulkan** (`pkg/mac/native`), which are to Linux what AppKit and Metal are to a Mac: `window.c` has the window, input, input methods, the clipboard and dragged files, `desktop.c` the folder dialog and the theme of the desktop over D-Bus, `vulkan.c` the calls of `Metal`. They are in C, because Xlib calls back into the program and Vulkan is made of structs. Each library is opened when a window is, so the commands and the server run where there is none. `gpu/program.glsl` is the twin of the Metal program in `gpu/program.blood`; after a change to one, change the other and run `pkg/gpu/tools/gen_spirv.py`.
+- **Win32 and Direct3D 11** (`pkg/mac/native/win32_*.c` and `pkg/gpu/program_hlsl.blood`), which are to Windows what AppKit and Metal are to a Mac: `win32_window.c` handles the window, DPI, input, IME, clipboard and drag-and-drop, `win32_frame.c` draws custom Windows 11/10 non-client hit testing and Snap Layouts, `win32_dialogs.c` opens native folder and Save As dialogs, `win32_d3d11.c` implements `Metal` on Direct3D 11 with automatic WARP/CPU fallback, and `napkin_cli.c` builds the console shim `cli/napkin.com`. `pkg/watcher/native/win_bell.c` wakes the event loop on directory changes.
 - **Packages that come with Blood**: `brotli`, `image`, and `watch` with `walk` for changes in folders.
 
 There is no other library in the program. HTTPS requests that the program itself makes (Google Fonts, a newer release, a remote server) go through the system's `curl`.
@@ -40,14 +41,14 @@ From the bottom up. A package may use only those above it in this table.
 | `fontfiles` | Where the system keeps its font files |
 | `ras` | Turns `gfx` drawings into pixels on the CPU: screenshots, previews, the pictures in PDFs, and what `gpu` cannot draw |
 | `sk` | What the system is asked for, as above, and images that threads share and count |
-| `mac` | AppKit and Metal, or X11 and Vulkan, as above, and `ImageIo`, which reads the files of image cards, HEIC, AVIF and TIFF among them. On Linux it reads nothing, and `pix` does |
+| `mac` | AppKit and Metal (macOS), X11 and Vulkan (Linux), or Win32 and Direct3D 11 (Windows), and `ImageIo`, which reads the files of image cards, HEIC, AVIF and TIFF among them. On Linux and Windows it reads nothing, and `pix` does |
 | `txt` | Lines of text: fonts and fallback, bidirectional text, line breaking, inline boxes and decorations |
 | `shot` | Pictures as pixels: which photos, fonts and glyphs `ras` needs for one, and what it keeps for the next |
 | `layout` | Boxes: block, float, inline, flex, grid, table, columns, positioned, formulas, and scroll areas |
 | `vg` | SVG: shapes, paths, gradients, patterns, masks, clips, filters, text, `<use>`, images |
 | `paint` | Draws a layout into a recording of `gfx`: stacking order, backgrounds, borders, shadows, filters, blending, transforms |
 | `doc` | One loaded artboard: files and `data:` URLs (never the network), fonts, the engine run, inspect, hit testing, and the overflow report |
-| `gpu` | Plays `gfx` drawings on the graphics card with Metal or Vulkan, for the window: shapes with exact edges, letters from textures, paths from masks. What it has no way to draw, the CPU draws once. When it fails three times in a row, or cannot be used on a device, the CPU draws the whole window with `ras` until the program ends. `NAPKIN_GPU` tries that out: `cpu`, or `refuse`, which has `gpu` fail every time |
+| `gpu` | Plays `gfx` drawings on the graphics card with Metal, Vulkan or Direct3D 11, for the window: shapes with exact edges, letters from textures, paths from masks. What it has no way to draw, the CPU draws once. When it fails three times in a row, or cannot be used on a device, the CPU draws the whole window with `ras` until the program ends. `NAPKIN_GPU` tries that out: `cpu`, or `refuse`, which has `gpu` fail every time |
 | `pdfw` | Writes PDF: pages, paths, gradients, masks, images and font subsets, straight from memory to the file. Uses `gfx`, `ot` and `ras`, no foreign code |
 | `pdf` | Makes a PDF smaller (`lossless`, `share`) |
 | `render` | The picture and texture caches, `ThumbAtlas` (small previews of many cards on textures they share), PNG and PDF export, and all of the interface: the board, tool bars, panels and the home screen |

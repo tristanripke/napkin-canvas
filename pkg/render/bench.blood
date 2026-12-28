@@ -62,7 +62,10 @@ priv fn Stage.free(move s: Stage) needs { gpu.Metal, sk.Lib } {
     if queue != 0 { mac.metal.free(queue) }
     if device != 0 { mac.metal.free(device) }
 }
-priv fn Stage.name(s: Stage) -> str { if !s.own.is_empty() { "metal-gpu" } else { "cpu" } }
+priv fn Stage.name(s: Stage) -> str {
+    if s.own.is_empty() { return "cpu" }
+    if std.os.target() is .Windows { "d3d11-gpu" } else if std.os.target() is .Linux { "vulkan-gpu" } else { "metal-gpu" }
+}
 priv fn Stage.is_gpu(s: Stage) -> bool { s.device != 0 }
 priv fn Stage.show(mut s: Stage, p: gfx.Picture, ui: Ui) needs { gpu.Metal, sk.Lib } {
     if s.own.is_empty() {

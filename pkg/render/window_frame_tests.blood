@@ -1,0 +1,36 @@
+namespace render
+
+test "window frame glyphs snap cleanly to whole pixels at Windows DPI scales" {
+    provide { sk.Lib, std.sys.SystemFs } {
+        let ui = Ui.new()
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+            let w: f32 = 200.0
+            let h: f32 = 40.0
+            let pw: i32 = (w * scale).round().to_i32()
+            let ph: i32 = (h * scale).round().to_i32()
+            let c = gfx.Canvas.new(gfx.Rect.xywh(0.0, 0.0, pw.to_f32(), ph.to_f32()))
+            c.scale(scale, scale)
+            c.clear(Theme.DARK.strip_bg)
+            draw_window_frame(mut c, WindowFrame {
+                width: w,
+                height: h,
+                buttons_left: w - 138.0,
+                button_width: 46.0,
+                theme: Theme.DARK,
+                hot: .Some(.Close),
+                maximized: true,
+                active: true,
+                edge: true,
+                scale,
+            })
+            let px = shot.pixels_of_picture(c.finish(), ui.images, pw, ph)
+            assert px.len() == (pw * ph * 4).to_u64()
+            // Close button background fills the top-right cell in #c42b1c (RGBA).
+            let tx: u64 = (pw - 4).to_u64()
+            let ty: u64 = 4
+            let off: u64 = (ty * pw.to_u64() + tx) * 4
+            assert px[off] == 0xc4 && px[off + 1] == 0x2b && px[off + 2] == 0x1c
+        }
+        ui.free()
+    }
+}

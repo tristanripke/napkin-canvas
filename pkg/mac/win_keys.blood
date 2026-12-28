@@ -1,0 +1,193 @@
+/// Translates Windows Set 1 scan codes and virtual key codes into `mac.KeyEvent`.
+namespace mac
+
+fn win_scancode_code(sc: u32) -> Option<KeyCode> {
+    match sc {
+        0x01 => .Some(.Escape)
+        0x02 => .Some(.Digit1)
+        0x03 => .Some(.Digit2)
+        0x04 => .Some(.Digit3)
+        0x05 => .Some(.Digit4)
+        0x06 => .Some(.Digit5)
+        0x07 => .Some(.Digit6)
+        0x08 => .Some(.Digit7)
+        0x09 => .Some(.Digit8)
+        0x0A => .Some(.Digit9)
+        0x0B => .Some(.Digit0)
+        0x0C => .Some(.Minus)
+        0x0D => .Some(.Equal)
+        0x0E => .Some(.Backspace)
+        0x0F => .Some(.Tab)
+        0x10 => .Some(.KeyQ)
+        0x11 => .Some(.KeyW)
+        0x12 => .Some(.KeyE)
+        0x13 => .Some(.KeyR)
+        0x14 => .Some(.KeyT)
+        0x15 => .Some(.KeyY)
+        0x16 => .Some(.KeyU)
+        0x17 => .Some(.KeyI)
+        0x18 => .Some(.KeyO)
+        0x19 => .Some(.KeyP)
+        0x1A => .Some(.BracketLeft)
+        0x1B => .Some(.BracketRight)
+        0x1C => .Some(.Enter)
+        0x1D => .Some(.ControlLeft)
+        0x1E => .Some(.KeyA)
+        0x1F => .Some(.KeyS)
+        0x20 => .Some(.KeyD)
+        0x21 => .Some(.KeyF)
+        0x22 => .Some(.KeyG)
+        0x23 => .Some(.KeyH)
+        0x24 => .Some(.KeyJ)
+        0x25 => .Some(.KeyK)
+        0x26 => .Some(.KeyL)
+        0x27 => .Some(.Semicolon)
+        0x28 => .Some(.Quote)
+        0x29 => .Some(.Backquote)
+        0x2A => .Some(.ShiftLeft)
+        0x2B => .Some(.Backslash)
+        0x2C => .Some(.KeyZ)
+        0x2D => .Some(.KeyX)
+        0x2E => .Some(.KeyC)
+        0x2F => .Some(.KeyV)
+        0x30 => .Some(.KeyB)
+        0x31 => .Some(.KeyN)
+        0x32 => .Some(.KeyM)
+        0x33 => .Some(.Comma)
+        0x34 => .Some(.Period)
+        0x35 => .Some(.Slash)
+        0x36 => .Some(.ShiftRight)
+        0x37 => .Some(.NumpadMultiply)
+        0x38 => .Some(.AltLeft)
+        0x39 => .Some(.Space)
+        0x3A => .Some(.CapsLock)
+        0x3B => .Some(.F1)
+        0x3C => .Some(.F2)
+        0x3D => .Some(.F3)
+        0x3E => .Some(.F4)
+        0x3F => .Some(.F5)
+        0x40 => .Some(.F6)
+        0x41 => .Some(.F7)
+        0x42 => .Some(.F8)
+        0x43 => .Some(.F9)
+        0x44 => .Some(.F10)
+        0x45 => .Some(.NumLock)
+        0x47 => .Some(.Numpad7)
+        0x48 => .Some(.Numpad8)
+        0x49 => .Some(.Numpad9)
+        0x4A => .Some(.NumpadSubtract)
+        0x4B => .Some(.Numpad4)
+        0x4C => .Some(.Numpad5)
+        0x4D => .Some(.Numpad6)
+        0x4E => .Some(.NumpadAdd)
+        0x4F => .Some(.Numpad1)
+        0x50 => .Some(.Numpad2)
+        0x51 => .Some(.Numpad3)
+        0x52 => .Some(.Numpad0)
+        0x53 => .Some(.NumpadDecimal)
+        0x56 => .Some(.IntlBackslash)
+        0x57 => .Some(.F11)
+        0x58 => .Some(.F12)
+        0xE01C => .Some(.NumpadEnter)
+        0xE01D => .Some(.ControlRight)
+        0xE035 => .Some(.NumpadDivide)
+        0xE038 => .Some(.AltRight)
+        0xE047 => .Some(.Home)
+        0xE048 => .Some(.ArrowUp)
+        0xE049 => .Some(.PageUp)
+        0xE04B => .Some(.ArrowLeft)
+        0xE04D => .Some(.ArrowRight)
+        0xE04F => .Some(.End)
+        0xE050 => .Some(.ArrowDown)
+        0xE051 => .Some(.PageDown)
+        0xE052 => .Some(.Insert)
+        0xE053 => .Some(.Delete)
+        0xE05B => .Some(.MetaLeft)
+        0xE05C => .Some(.MetaRight)
+        0xE05D => .Some(.ContextMenu)
+        _ => .None
+    }
+}
+
+fn win_vk_named(vk: u32) -> Option<NamedKey> {
+    match vk {
+        0x08 => .Some(.Backspace)
+        0x09 => .Some(.Tab)
+        0x0D => .Some(.Enter)
+        0x10 | 0xA0 | 0xA1 => .Some(.Shift)
+        0x11 | 0xA2 | 0xA3 => .Some(.Control)
+        0x12 | 0xA4 | 0xA5 => .Some(.Alt)
+        0x14 => .Some(.CapsLock)
+        0x1B => .Some(.Escape)
+        0x21 => .Some(.PageUp)
+        0x22 => .Some(.PageDown)
+        0x23 => .Some(.End)
+        0x24 => .Some(.Home)
+        0x25 => .Some(.ArrowLeft)
+        0x26 => .Some(.ArrowUp)
+        0x27 => .Some(.ArrowRight)
+        0x28 => .Some(.ArrowDown)
+        0x2D => .Some(.Insert)
+        0x2E => .Some(.Delete)
+        0x5B | 0x5C => .Some(.Meta)
+        0x5D => .Some(.ContextMenu)
+        0x70 => .Some(.F1)
+        0x71 => .Some(.F2)
+        0x72 => .Some(.F3)
+        0x73 => .Some(.F4)
+        0x74 => .Some(.F5)
+        0x75 => .Some(.F6)
+        0x76 => .Some(.F7)
+        0x77 => .Some(.F8)
+        0x78 => .Some(.F9)
+        0x79 => .Some(.F10)
+        0x7A => .Some(.F11)
+        0x7B => .Some(.F12)
+        0x90 => .Some(.NumLock)
+        _ => .None
+    }
+}
+
+fn win_key_event(sc: u32, vk: u32, flags: u32, text: str) -> KeyEvent {
+    let pressed = (flags & 1) != 0
+    let repeat = (flags & 2) != 0
+    let has_text = (flags & 4) != 0 && !text.is_empty()
+    let is_dead = (flags & 8) != 0
+
+    let physical: PhysicalKey = match win_scancode_code(sc) {
+        .Some(code) => .Code(code)
+        .None => .Unidentified(sc)
+    }
+
+    let logical: Key = if is_dead {
+        .Dead(text.clone())
+    } else if win_vk_named(vk) is .Some(named) {
+        .Named(named)
+    } else if has_text {
+        .Character(text.clone())
+    } else if vk == 0x20 {
+        .Character(" ")
+    } else if vk >= 0x41 && vk <= 0x5A {
+        .Character(std.text.from_scalar(vk + 32))
+    } else if vk >= 0x30 && vk <= 0x39 {
+        .Character(std.text.from_scalar(vk))
+    } else {
+        .Unidentified(vk)
+    }
+
+    let typed: Option<str> = if pressed && has_text {
+        .Some(text.clone())
+    } else if pressed && vk == 0x20 && !is_dead {
+        .Some(" ")
+    } else {
+        .None
+    }
+
+    KeyEvent {
+        physical_key: physical,
+        logical_key: logical,
+        text: typed,
+        state: if pressed { .Pressed } else { .Released },
+        repeat,
+    }
+}

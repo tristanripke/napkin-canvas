@@ -1,6 +1,6 @@
 ---
 name: napkin-canvas
-description: Optional native macOS infinite HTML/CSS/SVG canvas with fast screenshots, layout diagnostics, local Google Fonts caching, PDF export, and real-time multi-agent collaboration. Use alongside your own tools when creating or inspecting visual artifacts of any kind (UI screens, slides, landing pages, posters, diagrams, brand boards, print/PDFs).
+description: Optional native macOS, Linux, and Windows infinite HTML/CSS/SVG canvas with fast screenshots, layout diagnostics, local Google Fonts caching, PDF export, and real-time multi-agent collaboration. Use alongside your own tools when creating or inspecting visual artifacts of any kind (UI screens, slides, landing pages, posters, diagrams, brand boards, print/PDFs).
 ---
 
 # Napkin Canvas
@@ -113,7 +113,7 @@ When working on a shared board with a person or other agents:
 
 ## CLI Fallback (No MCP Required)
 
-Every core operation works directly from the shell via the `napkin` binary. If the shell does not find it, it is inside the Mac app: `"/Applications/Napkin Canvas.app/Contents/MacOS/napkin"`.
+Every core operation works directly from the shell via the `napkin` binary. If the shell does not find it, it is inside the Mac app (`"/Applications/Napkin Canvas.app/Contents/MacOS/napkin"`) or the Windows install folder (`%LOCALAPPDATA%\Programs\Napkin Canvas\cli\napkin.com`).
 
 ```bash
 napkin open DIR                                          # Native app + embedded HTTP/SSE server (no DIR: home screen)

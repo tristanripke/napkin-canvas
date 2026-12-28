@@ -140,11 +140,13 @@ priv fn release_in(sums: str) -> Option<ReleaseInfo> {
 /// The address of the folder `path`. `curl` takes no space in one.
 priv fn file_url(path: str) -> str {
     let hex = "0123456789ABCDEF"
+    let clean = path.replace("\\", "/")
+    let drive = clean.len() >= 2 && std.text.is_ascii_alpha(clean.byte(0)) && clean.byte(1) == ':'
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
-    out.push_str("file://")
-    for i in 0..path.len() {
-        let b = path.byte(i)
-        if std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' {
+    out.push_str(if drive { "file:///" } else { "file://" })
+    for i in 0..clean.len() {
+        let b = clean.byte(i)
+        if std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' || (drive && i == 1 && b == ':') {
             out.push_byte(b)
         } else {
             out.push_byte('%')
@@ -160,7 +162,8 @@ priv fn file_url(path: str) -> str {
 priv fn release_place() -> str needs { std.sys.Env } {
     let place = std.sys.Env.var("NAPKIN_DOWNLOAD") ?? ""
     if place.is_empty() { return RELEASES.clone() }
-    if place.starts_with("/") { file_url(place) } else { place }
+    let drive = place.len() >= 2 && std.text.is_ascii_alpha(place.byte(0)) && place.byte(1) == ':'
+    if place.starts_with("/") || drive { file_url(place) } else { place }
 }
 
 /// The newest release when it is newer than this program. Gives up when it is no longer `wanted`.

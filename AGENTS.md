@@ -12,7 +12,7 @@ Two kinds of agent land in this repository. Pick your case first.
 A native canvas for HTML artboards. Plain `.html` files in a folder are the design; the app lays
 them out on one board and repaints a file when it is saved. It is written in
 [Blood](https://blood-lang.org), with its own HTML and CSS engine and its own drawing. One workspace
-builds one binary, `napkin`: the app for macOS and Linux, a headless server, an MCP bridge and the file commands
+builds one binary, `napkin`: the app for macOS, Linux and Windows, a headless server, an MCP bridge and the file commands
 (`shot`, `pdf`, `inspect`, `patch`). There is no browser engine and no JavaScript runtime anywhere
 in it. [ARCHITECTURE.md](ARCHITECTURE.md) has the long version.
 
@@ -25,11 +25,12 @@ Install the Blood toolchain named in `workspace.blood` (see [CONTRIBUTING.md](CO
 |---|---|
 | While editing one package | `blood check pkg/layout` and `scripts/test.sh layout` |
 | Before you say you are done | `blood check && scripts/test.sh` |
-| Build the binary | `scripts/build.sh`, which writes `target/release/napkin` |
+| Build the binary | `scripts/build.sh` (macOS/Linux, writes `target/release/napkin`) or `pwsh -File scripts/build.ps1` (Windows, writes `target/release/Napkin Canvas.exe` and `target/release/cli/napkin.com`) |
+| Run tests | `scripts/test.sh` (macOS/Linux) or `pwsh -File scripts/test.ps1` (Windows) |
 | Headless smoke test | `target/release/napkin shot examples/demo-deck/01-cover.html -o /tmp/cover.png` (also `pdf examples/demo-deck -o /tmp/deck.pdf` and `inspect examples/demo-deck/02-overview.html`) |
 | The Mac app bundle | `scripts/build-app.sh`, which writes `target/Napkin Canvas.app` |
 | The Linux app | `scripts/install-linux.sh`, which puts the program, a launcher entry and the icon into `~/.local` |
-| The files of a release | `scripts/release.sh`, which writes the zip and `SHA256SUMS` into `target/release-files` ([how to release](CONTRIBUTING.md#releases)) |
+| The files of a release | `scripts/release.sh` (macOS) or `pwsh -File scripts/release.ps1` (Windows), which writes the zip and `SHA256SUMS` into `target/release-files` ([how to release](CONTRIBUTING.md#releases)) |
 | Benchmarks | `target/release/napkin bench` |
 | The engine against Chrome | `tools/pages.py` for a folder of pages, `tools/wpt.py` for Web Platform Tests (see [Tools](#tools)) |
 
@@ -38,8 +39,8 @@ Install the Blood toolchain named in `workspace.blood` (see [CONTRIBUTING.md](CO
   `pkg/sk/native/shared.c` after a change to it.
 - Tests that compare with Chrome's pictures run on macOS only: the fonts are Apple's. Boxes recorded on Linux go into a page
   named `*-linux`, which macOS skips, unless they come out the same with a font the page brings itself.
-- CI (`.github/workflows/ci.yml`) runs `blood check`, the tests, the build and the smoke test on macOS
-  and on Linux. Both must pass.
+- CI (`.github/workflows/ci.yml`) runs `blood check`, the tests, the build and the smoke test on macOS,
+  Linux and Windows. All three must pass.
 
 ## Where things live
 
@@ -60,13 +61,13 @@ Install the Blood toolchain named in `workspace.blood` (see [CONTRIBUTING.md](CO
 | `napkin` | The `napkin` binary and its subcommands | `main.blood` |
 | `gfx`, `gpu` | Drawings as plain values, and playing them on the graphics card for the window. `render/gpu_tests.blood` compares the result with `ras` | `gfx/canvas.blood`, `gpu/play.blood` |
 | `ras`, `shot`, `ot`, `pix` | Pixels on the CPU, a recording as a finished picture, font files and shaping, picture files | `ras/canvas.blood`, `shot/shot.blood`, `ot/face.blood`, `pix/photo.blood` |
-| `sk`, `mac` | What the system is asked for, and the window and the graphics card: AppKit and Metal, on Linux X11 and Vulkan | `sk/system.blood`, `mac/window.blood`, `mac/linux.blood`, `mac/native/` |
+| `sk`, `mac` | What the system is asked for, and the window and the graphics card: AppKit and Metal on macOS, X11 and Vulkan on Linux, Win32 and Direct3D 11 on Windows | `sk/system.blood`, `mac/window.blood`, `mac/linux.blood`, `mac/win.blood`, `mac/native/` |
 | `reftest` | A program that compares pages with each other | `main.blood` |
 
 Also: `examples/` (two sets that the README, the tests and CI all use), `skills/napkin-canvas/`
 (the skill agents load to use the product), `recipes/` (optional starter CSS and SVG),
-`packaging/` (the app bundle's `Info.plist`, the icon, the launcher entry for Linux), `deploy/` (Docker, Caddy, systemd),
-`install.sh` (what the README's one line runs: it installs the newest release),
+`packaging/` (the Mac app bundle's `Info.plist`, the icon, the Linux launcher entry, the Windows `.ico`), `deploy/` (Docker, Caddy, systemd),
+`install.sh` and `install.ps1` (what the README's install lines run: they install the newest release),
 `docs/` (the pictures and the film in the README, and the pages it links to: [BOARD.md](docs/BOARD.md) on tools, shortcuts
 and editing, [CLI.md](docs/CLI.md) on commands and PDF export, [MCP.md](docs/MCP.md) on settings, tools and the HTTP API,
 [BENCHMARKS.md](docs/BENCHMARKS.md), and [DIFFERENCES.md](docs/DIFFERENCES.md), what still looks different from Chrome).

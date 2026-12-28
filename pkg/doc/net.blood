@@ -70,7 +70,7 @@ fn FileNet.load_file(mut n: FileNet, url: str) -> Option<Vec<u8>> needs { std.sy
             return .None
         }
     }
-    let real: str = std.sys.Fs.resolve(path) catch { _ => path.clone() }
+    let real: str = clean_path(std.sys.Fs.resolve(path) catch { _ => path.clone() })
     if !n.loaded_files.contains(real) { n.loaded_files.push(real) }
     .Some(bytes)
 }
@@ -80,11 +80,34 @@ priv fn short_url(url: str) -> str {
     "${start_of(url, 96)}…"
 }
 
+priv fn is_ascii_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Strips a Windows `\\?\` extended-length prefix and converts `\` to `/`.
+pub fn clean_path(path: str) -> str {
+    let s = path.replace("\\", "/")
+    if s.starts_with("//?/UNC/") { return "//${s[8..]}" }
+    if s.starts_with("//?/") && s.len() >= 6 && is_ascii_letter(s.byte(4)) && s.byte(5) == ':' {
+        return s[4..].clone()
+    }
+    s
+}
+
+/// Whether `path` is absolute on POSIX (`/`) or Windows (`C:/`, `C:\`, `\\server\share`).
+pub fn is_absolute_path(path: str) -> bool {
+    let s = clean_path(path)
+    s.starts_with("/") || (s.len() >= 3 && is_ascii_letter(s.byte(0)) && s.byte(1) == ':' && s.byte(2) == '/')
+}
+
 /// `file://` URL of an absolute path.
 pub fn url_of_path(path: str) -> str {
-    let out = "file://"
-    for i in 0..path.len() {
-        let b = path.byte(i)
+    let clean = clean_path(path)
+    let out = if clean.len() >= 2 && is_ascii_letter(clean.byte(0)) && clean.byte(1) == ':' {
+        "file:///"
+    } else {
+        "file://"
+    }
+    for i in 0..clean.len() {
+        let b = clean.byte(i)
         let plain = b > ' ' && b < 127 && b != '"' && b != '#' && b != '<' && b != '>' && b != '?' && b != '`'
             && b != '{' && b != '}' && b != '%' && b != '\\'
         if plain { out.push_byte(b) } else {
@@ -100,7 +123,11 @@ pub fn url_of_path(path: str) -> str {
 pub fn path_of_url(url: str) -> Option<str> {
     let u = std.url.parse(url) catch { _ => return .None }
     if u.scheme != "file" || (u.host != "" && u.host != "localhost") { return .None }
-    try { .Some(percent_decode(u.path).into_str()?) } catch { _ => .None }
+    let decoded = try { percent_decode(u.path).into_str()? } catch { _ => return .None }
+    if (std.os.target() is .Windows) && decoded.len() >= 3 && decoded.byte(0) == '/' && is_ascii_letter(decoded.byte(1)) && decoded.byte(2) == ':' {
+        return .Some(decoded[1..].clone())
+    }
+    .Some(decoded)
 }
 
 /// Whether `u` starts with `data:`. A name like `Ёжик.png` has a letter across its fifth byte.

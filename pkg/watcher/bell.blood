@@ -39,6 +39,9 @@ pub shareable extern service FsEvents {
     @target(os: "macos") fn free(stream: u64) = "FSEventStreamRelease"
     @target(os: "macos") @c_symbol("napkin_files_changed") fn changed() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> ()>
     @target(os: "macos") @c_symbol("napkin_queue_met") fn met() -> std.ffi.CFn<fn(u64) -> ()>
+    @target(os: "windows") fn win_bell_open(path: [u8], read_sock: u64, write_sock: u64) -> u64 = "nk_win_bell_open"
+    @target(os: "windows") fn win_bell_quiet(handle: u64) = "nk_win_bell_quiet"
+    @target(os: "windows") fn win_bell_close(handle: u64) = "nk_win_bell_close"
 }
 
 /// FSEvents calls this on its queue, a thread the runtime does not know: one byte into the pipe, no more. A full pipe rings already.
@@ -62,6 +65,8 @@ struct Bell {
     priv pipe_end: i32 = -1,
     priv queue: i64 = 0,
     priv stream: i64 = 0,
+    /// Windows change-notification + wake event handle.
+    priv win_bell: u64 = 0,
     /// Watch descriptors of the directories followed so far. The kernel uses none twice.
     priv known: Set<i32>,
     /// Changes and calls end the wait.
@@ -71,13 +76,19 @@ struct Bell {
 }
 
 /// Listens to `root`. On Linux only to what [[watcher.Bell.follow]] is given.
-fn Bell.open(root: str) -> Bell needs { FsEvents, std.os.Libc, std.sys.Fs, std.sys.Poll } fails { std.sys.IoError } {
+fn Bell.open(root: str) -> Bell needs { FsEvents, std.os.Libc, std.sys.Fs, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
     let b = Bell { poller: std.sys.Poll.open()?, known: Set.new() }
     if std.os.target() is .Linux {
         if (try std.sys.pal_watch_linux_open()) is .Ok(h) {
             std.sys.pal_watch_linux_close(-1, h.ep)
             b.ear = h.ifd
         }
+    } else if std.os.target() is .Windows {
+        let made: [i64; 3] = [-1, -1, 0]
+        listen_win(std.bytes.of_str(root), mut made)
+        b.ear = made[0].to_i32()
+        b.pipe_end = made[1].to_i32()
+        b.win_bell = made[2].to_u64()
     } else {
         let made: [i64; 4] = [-1, -1, 0, 0]
         listen_mac(std.bytes.of_str(root), mut made)
@@ -90,6 +101,61 @@ fn Bell.open(root: str) -> Bell needs { FsEvents, std.os.Libc, std.sys.Fs, std.s
         b.works = (try std.sys.Poll.register(mut b.poller, b.ear, FILES, std.sys.Interest.of(.Readable))) is .Ok(_)
     }
     b
+}
+
+priv fn accept_loop(listener: std.os.Fd) -> Option<std.os.Fd> needs { std.os.Libc, std.sys.Clock } {
+    for _ in 0..200u32 {
+        match move (try std.os.accept_nonblocking(listener)) {
+            .Ok(fd) => return .Some(move fd),
+            .Err(_) => std.time.sleep(std.time.millis(1)),
+        }
+    }
+    .None
+}
+
+/// Starts a Windows directory change monitor writing 1 byte to a loopback socket pair registered with `std.sys.Poll`.
+priv fn listen_win(root: [u8], mut out: [i64; 3]) needs { FsEvents, std.os.Libc, std.sys.Clock } {
+    if std.os.target() is .Windows {
+        let listener = match move (try std.os.tcp_listen_with(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 1 })) {
+            .Ok(fd) => move fd,
+            .Err(_) => return,
+        }
+        let port: u16 = match (try std.os.port_of(listener)) {
+            .Ok(p) => p,
+            .Err(_) => {
+                std.os.close_quiet(move listener)
+                return
+            },
+        }
+        let writer = match move (try std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(port), .None)) {
+            .Ok(fd) => move fd,
+            .Err(_) => {
+                std.os.close_quiet(move listener)
+                return
+            },
+        }
+        let accepted = move accept_loop(listener)
+        std.os.close_quiet(move listener)
+        let .Some(reader) = move accepted else {
+            std.os.close_quiet(move writer)
+            return
+        }
+        let _ = try std.os.set_nonblocking(reader)
+        let _ = try std.os.set_nonblocking(writer)
+        let read_sock: u64 = std.os.with_win32_socket(reader.borrow(), { s => s }) ?? 0
+        let write_sock: u64 = std.os.with_win32_socket(writer.borrow(), { s => s }) ?? 0
+        if read_sock != 0 && write_sock != 0 {
+            let handle = FsEvents.win_bell_open(root, read_sock, write_sock)
+            if handle != 0 {
+                out[0] = std.os.into_raw(move reader).to_i64()
+                out[1] = std.os.into_raw(move writer).to_i64()
+                out[2] = handle.to_i64()
+                return
+            }
+        }
+        std.os.close_quiet(move reader)
+        std.os.close_quiet(move writer)
+    }
 }
 
 /// Starts FSEvents on `root` with a queue of its own, and answers with the pipe it writes to, the queue and the stream; -1 and 0 for
@@ -143,7 +209,10 @@ priv fn unlisten_mac(queue: i64, stream: i64) needs { FsEvents } {
 }
 
 fn Bell.close(move b: Bell) needs { FsEvents, std.os.Libc, std.sys.Poll } {
-    let Bell { poller, ear, pipe_end, queue, stream, known: _, works: _, misses: _ } = move b
+    let Bell { poller, ear, pipe_end, queue, stream, win_bell, known: _, works: _, misses: _ } = move b
+    if std.os.target() is .Windows && win_bell != 0 {
+        FsEvents.win_bell_close(win_bell)
+    }
     let p = poller
     let _ = try std.sys.Poll.close(mut p)
     if stream != 0 { unlisten_mac(queue, stream) }
@@ -184,7 +253,7 @@ fn Bell.follow(mut b: Bell, dirs: Set<str>) -> bool needs { std.sys.Fs } {
 }
 
 /// Waits up to `ms`, true when files changed. A call ends it early, and a deaf bell does not wait long.
-fn Bell.wait(mut b: Bell, ms: u64) -> bool needs { std.os.Libc, std.sys.Poll, std.sys.Clock } {
+fn Bell.wait(mut b: Bell, ms: u64) -> bool needs { FsEvents, std.os.Libc, std.sys.Poll, std.sys.Clock } {
     let most: u64 = if b.is_deaf() { std.num.min(ms, DEAF_WAIT_MS) } else { ms }
     let events: Vec<std.sys.PollEvent> = []
     if (try std.sys.Poll.wait(mut b.poller, mut events, .Some(most * 1000000))) is .Err(_) {
@@ -202,7 +271,11 @@ fn Bell.wait(mut b: Bell, ms: u64) -> bool needs { std.os.Libc, std.sys.Poll, st
 }
 
 /// Takes what the ear holds: that it rang is all it has to say.
-priv fn Bell.quiet(b: Bell) needs { std.os.Libc } {
+priv fn Bell.quiet(b: Bell) needs { FsEvents, std.os.Libc } {
+    if std.os.target() is .Windows {
+        if b.win_bell != 0 { FsEvents.win_bell_quiet(b.win_bell) }
+        return
+    }
     let taken: [u8; 4096] = [0; 4096]
     while (try std.os.Libc.read(b.ear, mut taken)) is .Ok(n) && n > 0 {}
 }

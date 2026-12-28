@@ -1193,7 +1193,7 @@ pub fn resolve_source_path(raw: str, base: str, home: str) -> Option<str> needs 
     if path.is_empty() || path.starts_with("http://") || path.starts_with("https://") || path.starts_with("data:") { return .None }
     if path.starts_with("file://") { path = path[7..].clone() }
     if path.starts_with("~/") { path = std.path.join(home, path[2..].clone()) }
-    if !path.starts_with("/") { path = std.path.join(base, path) }
+    if !is_abs_path(path) { path = std.path.join(base, path) }
     .Some(canonical(path))
 }
 

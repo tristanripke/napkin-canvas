@@ -74,11 +74,23 @@ pub fn Qa.release(move q: Qa) {
     std.sync.Channel.release(move answers)
 }
 
+priv fn qa_loopback_addr(spec: str) -> Option<std.sys.SocketAddr> {
+    if !spec.starts_with("127.0.0.1:") { return .None }
+    let port = (try std.num.parse_u64(spec[10..])).ok()?
+    if port == 0 || port > 65535 { return .None }
+    (try std.sys.SocketAddr.parse_ip("127.0.0.1", port.to_u16())).ok()
+}
+
 /// Ends `listen`.
 pub fn Qa.close(q: Qa) needs { std.sys.Net, std.sys.Unix } {
     if q.path.is_empty() { return }
     q.asked.close()
     q.answers.close()
+    if qa_loopback_addr(q.path) is .Some(addr) {
+        if (try std.sys.Net.connect(addr, .None)) is .Ok(last) { std.sys.Net.close(move last) ?? () }
+        return
+    }
+    if std.os.target() is .Windows { return }
     // The listener waits for a connection: this is the last one.
     if (try std.sys.Unix.connect(q.path)) is .Ok(last) { std.sys.Net.close(move last) ?? () }
 }
@@ -86,6 +98,21 @@ pub fn Qa.close(q: Qa) needs { std.sys.Net, std.sys.Unix } {
 /// Listens until `close`. Nothing to do without a path.
 pub fn Qa.listen(q: Qa) needs { mac.Waker, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } {
     if q.path.is_empty() { return }
+    if qa_loopback_addr(q.path) is .Some(addr) {
+        let listener = std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 8 }) catch { why => return warn("NAPKIN_QA_SOCK: ${io_text(why)}") }
+        while !q.asked.is_closed() {
+            match move (try std.sys.Net.accept(listener)) {
+                .Ok(peer) => {
+                    q.serve(peer)
+                    std.sys.Net.close(move peer) ?? ()
+                }
+                .Err(_) => break
+            }
+        }
+        std.sys.Net.close(move listener) ?? ()
+        return
+    }
+    if std.os.target() is .Windows { return }
     std.sys.Fs.remove(q.path) ?? ()
     let listener = std.sys.Unix.listen(q.path, 8) catch { why => return warn("NAPKIN_QA_SOCK: ${io_text(why)}") }
     let me = own_uid()

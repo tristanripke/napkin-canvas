@@ -77,9 +77,13 @@ fn ServerConfig.settled(given: ServerConfig) -> ServerConfig fails { ServerError
 
 /// The id of the board that `folder` is, with its data in `data_dir`, whether or not it is open.
 pub fn board_id(folder: str, data_dir: str, project: str) -> str needs { std.sys.Fs } {
-    let place = resolved_or_same(folder)
+    let place = doc.clean_path(resolved_or_same(folder))
     // The usual one is only made when the board is first opened.
-    let data = if data_dir == join_path(folder, model.DATA_DIR_NAME) { join_path(place, model.DATA_DIR_NAME) } else { resolved_or_same(data_dir) }
+    let data = if doc.clean_path(data_dir) == doc.clean_path(join_path(folder, model.DATA_DIR_NAME)) {
+        doc.clean_path(join_path(place, model.DATA_DIR_NAME))
+    } else {
+        doc.clean_path(resolved_or_same(data_dir))
+    }
     watcher.sha256_hex(std.bytes.of_str("$place\n$data\n$project"))[..12].clone()
 }
 

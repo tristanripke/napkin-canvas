@@ -464,9 +464,10 @@ pub struct WorkspaceWatcher {
 /// Scans `root`. It is canonicalized, so every path in events and in
 /// [[watcher.WorkspaceWatcher.artboards]] is canonical.
 pub fn WorkspaceWatcher.start(root: str) -> WorkspaceWatcher needs { std.sys.Fs } fails { WatchError } {
-    let canonical: str = try { std.sys.Fs.resolve(root)? } catch {
+    let resolved: str = try { std.sys.Fs.resolve(root)? } catch {
         e => fail WatchError.Io { path: root.clone(), source: e },
     }
+    let canonical: str = clean_slashes(resolved)
     require_directory(canonical)?
     let state: State = State.scan(canonical)?
     WorkspaceWatcher {
@@ -608,24 +609,25 @@ fn WorkspaceWatcher.sweep(w: WorkspaceWatcher) -> u64 needs { std.sys.Fs, std.sy
 }
 
 /// Moves what the OS has reported into `paths`; false when it reported nothing.
-priv fn poll_os(mut os: watch.Watch, mut paths: Set<str>, mut rescan: bool) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+priv fn poll_os(root: str, mut os: watch.Watch, mut paths: Set<str>, mut rescan: bool) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
     let batch: Vec<watch.Event> = []
     let overflows: Vec<watch.Overflow> = []
     let failed: bool = (try os.next_batch(mut batch, 0)) is .Err(_)
     let dropped: u64 = os.take_overflow(mut overflows)
     for event in batch {
-        let _ = paths.insert(normalize_path(event.path))
+        let p: str = if is_absolute_path(event.path) { normalize_path(event.path) } else { normalize_path(join_path(root, event.path)) }
+        let _ = paths.insert(p)
     }
     if dropped > 0 || failed { rescan = true }
     batch.len() > 0 || dropped > 0
 }
 
 /// Adds to `paths` what follows within the [[watcher.DEBOUNCE_WINDOW]] of one another.
-priv fn settle(mut os: watch.Watch, mut bell: Bell, mut paths: Set<str>, mut rescan: bool) needs { std.os.Libc, std.sys.Fs, std.sys.Poll, std.sys.Clock } {
+priv fn settle(root: str, mut os: watch.Watch, mut bell: Bell, mut paths: Set<str>, mut rescan: bool) needs { FsEvents, std.os.Libc, std.sys.Fs, std.sys.Poll, std.sys.Clock } {
     let started: u64 = std.sys.Clock.now()
     while std.sys.Clock.now() - started < MAX_BATCH_DELAY.ns.to_u64() {
         let rang: bool = bell.wait(DEBOUNCE_WINDOW.ns.to_u64() / 1000000)
-        if !poll_os(mut os, mut paths, mut rescan) && !rang { return }
+        if !poll_os(root, mut os, mut paths, mut rescan) && !rang { return }
     }
 }
 
@@ -643,7 +645,7 @@ priv fn WorkspaceWatcher.listen(w: WorkspaceWatcher, mut bell: Bell) -> bool nee
     bell.follow(dirs)
 }
 
-priv fn watch_loop(w: WorkspaceWatcher, mut os: watch.Watch, mut bell: Bell) needs { std.os.Libc, std.sys.Fs, std.sys.Poll, std.sys.Clock } {
+priv fn watch_loop(w: WorkspaceWatcher, mut os: watch.Watch, mut bell: Bell) needs { FsEvents, std.os.Libc, std.sys.Fs, std.sys.Poll, std.sys.Clock } {
     // Whatever changed between the scan and attaching is caught here.
     let _ = w.listen(mut bell)
     let _ = w.sweep()
@@ -655,10 +657,12 @@ priv fn watch_loop(w: WorkspaceWatcher, mut os: watch.Watch, mut bell: Bell) nee
         let paths: Set<str> = Set.new()
         let to_sweep: u64 = sweep_every.saturating_sub(std.sys.Clock.now() - quiet_since)
         let rang: bool = !rescan && bell.wait((to_sweep + 999999) / 1000000)
-        let seen: bool = (rang || bell.is_deaf()) && poll_os(mut os, mut paths, mut rescan)
-        if rang || seen { settle(mut os, mut bell, mut paths, mut rescan) }
-        if rescan || paths.len() > 0 {
-            w.process(paths, rescan)
+        let seen: bool = (rang || bell.is_deaf()) && poll_os(w.root, mut os, mut paths, mut rescan)
+        if rang || seen {
+            settle(w.root, mut os, mut bell, mut paths, mut rescan)
+        }
+        if rescan || paths.len() > 0 || (rang && (std.os.target() is .Windows)) {
+            w.process(paths, rescan || (rang && (std.os.target() is .Windows)))
             quiet_since = std.sys.Clock.now()
         } else if std.sys.Clock.now() - quiet_since >= sweep_every {
             took = w.sweep()
@@ -668,7 +672,7 @@ priv fn watch_loop(w: WorkspaceWatcher, mut os: watch.Watch, mut bell: Bell) nee
         if (rang || seen || rescan) && w.listen(mut bell) {
             let more: Set<str> = Set.new()
             let all: bool = false
-            let _ = poll_os(mut os, mut more, mut all)
+            let _ = poll_os(w.root, mut os, mut more, mut all)
             if all || more.len() > 0 { w.process(more, all) }
         }
     }

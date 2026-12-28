@@ -26,7 +26,7 @@ priv fn slide(title: str, body: str) -> str {
 priv fn hash_of(s: str) -> str { sha256_hex(std.bytes.of_str(s)) }
 
 priv fn temp_root(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.resolve(dir)?
+    clean_slashes(std.sys.Fs.resolve(dir)?)
 }
 
 priv fn summary(boards: Vec<DiscoveredArtboard>) -> Vec<str> {
@@ -183,8 +183,12 @@ test "symlinked artboards are discovered, symlinked directories are not followed
             let deck: str = join_path(root, "deck")
             write(join_path(root, "outside/real.html"), "<title>Linked</title>")?
             std.sys.Fs.make_dir_all(deck)?
-            std.sys.Fs.symlink(join_path(root, "outside/real.html"), join_path(deck, "linked.html"))?
-            std.sys.Fs.symlink(join_path(root, "outside"), join_path(deck, "folder"))?
+            if (try std.sys.Fs.symlink(join_path(root, "outside/real.html"), join_path(deck, "linked.html"))).is_err()
+                || (try std.sys.Fs.symlink(join_path(root, "outside"), join_path(deck, "folder"))).is_err()
+            {
+                if std.os.target() is .Windows { return }
+                assert false
+            }
             let boards = discover_artboards(deck)?
             assert summary(boards) == ["1:linked.html"]
             assert boards[0].title == "Linked"

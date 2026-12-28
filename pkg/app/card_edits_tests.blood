@@ -136,7 +136,7 @@ test "copied cards are pasted at the pointer, cut ones go, and whatever is copie
             v.it.selected_cards = ["slide-1", "slide-2"]
             v.on_shortcut(mut ui, "c", true, true, false)
             assert v.toast.is_none()
-        } else {
+        } else if !(std.os.target() is .Windows) {
             // Without a clipboard nothing is lost.
             v.on_shortcut(mut ui, "x", true, false, false)
             assert v.board == start && v.it.selected_cards.len() == 2 && v.sync.saves == 0

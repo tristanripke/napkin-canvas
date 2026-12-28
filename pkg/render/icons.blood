@@ -1,0 +1,177 @@
+/// 16 px vector icons for the tool bar and top-bar buttons, centred at `(cx, cy)`.
+namespace render
+
+/// A figure's outline fitted into `r`, for its button in the Shape tool's options.
+priv fn draw_figure_icon(mut c: gfx.Canvas, figure: model.Figure, r: SkRect, color: gfx.Color) needs { sk.Lib } {
+    let paint: gfx.Paint = round_stroke(color, 1.6)
+    if !(figure is .Line | .Arrow) {
+        c.draw_path(shape_path(figure, r), paint)
+        return
+    }
+    c.draw_line(r.l, r.b, r.r, r.t, paint)
+    if figure is .Arrow { c.draw_path(poly([r.r - 6.5, r.t + 0.5, r.r, r.t, r.r - 0.5, r.t + 6.5], false), paint) }
+}
+
+priv fn draw_tool_icon(mut c: gfx.Canvas, tool: ActiveTool, cx: f32, cy: f32, color: gfx.Color) needs { sk.Lib } {
+    let line: gfx.Paint = round_stroke(color, 1.6)
+    c.save()
+    c.translate(cx - 8.0, cy - 8.0)
+    match tool {
+        .Select => c.draw_path(poly([3.5, 0.5, 3.5, 14.0, 7.0, 10.7, 9.5, 15.7, 11.7, 14.7, 9.3, 9.9, 13.7, 9.9], true), gfx.Paint.fill(color)),
+        .Hand => c.draw_path(hand_path(), line),
+        .Area => {
+            put_rrect(mut c, SkRect.xywh(1.0, 2.0, 14.0, 12.0), 3.0, dashed(round_stroke(color, 1.5), 1.0, 2.9))
+            put_rrect(mut c, SkRect.xywh(1.0, -0.5, 6.0, 2.5), 0.8, gfx.Paint.fill(color))
+        }
+        .Note => {
+            put_rrect(mut c, SkRect.xywh(1.0, 1.0, 14.0, 14.0), 3.0, line)
+            c.draw_line(4.5, 6.0, 11.5, 6.0, line)
+            c.draw_line(4.5, 10.0, 9.5, 10.0, line)
+        }
+        .Text => {
+            c.draw_path(poly([2.0, 4.0, 2.0, 1.5, 14.0, 1.5, 14.0, 4.0], false), line)
+            c.draw_line(8.0, 1.5, 8.0, 14.5, line)
+            c.draw_line(5.5, 14.5, 10.5, 14.5, line)
+        }
+        .Idea => {
+            let paper: gfx.Path = poly([1.0, 1.0, 15.0, 1.0, 15.0, 11.0, 11.0, 15.0, 1.0, 15.0], true)
+            c.draw_path(paper, gfx.Paint.fill(color.fade(0.25)))
+            c.draw_path(paper, line)
+            c.draw_path(poly([11.0, 15.0, 11.0, 11.0, 15.0, 11.0], false), line)
+        }
+        .Connect => {
+            c.draw_circle(3.5, 12.5, 2.25, line)
+            c.draw_line(5.2, 10.8, 13.5, 2.5, line)
+            c.draw_path(poly([8.6, 2.5, 13.5, 2.5, 13.5, 7.4], false), line)
+        }
+        .Pen => draw_pen(mut c, color, line),
+        .Marker => draw_marker(mut c, color, line),
+        .Eraser => draw_eraser(mut c, color, line),
+        .Shape => {
+            c.save()
+            c.clip_out_rect(6.1, 6.1, 12.0, 12.0)
+            c.draw_circle(6.0, 6.0, 5.0, line)
+            c.restore()
+            put_rrect(mut c, SkRect.xywh(7.5, 7.5, 8.0, 8.0), 1.0, line)
+        }
+    }
+    c.restore()
+}
+
+/// An open hand, palm towards the viewer, in the 16 px icon box.
+priv fn hand_path() -> gfx.Path needs { sk.Lib } {
+    let p: gfx.Path = gfx.Path.new()
+    p.move_to(5.0, 10.8)
+    p.line_to(5.0, 4.2)
+    p.cubic_to(5.0, 3.372, 5.672, 2.7, 6.5, 2.7)
+    p.cubic_to(7.328, 2.7, 8.0, 3.372, 8.0, 4.2)
+    p.line_to(8.0, 3.0)
+    p.cubic_to(8.0, 2.172, 8.672, 1.5, 9.5, 1.5)
+    p.cubic_to(10.328, 1.5, 11.0, 2.172, 11.0, 3.0)
+    p.line_to(11.0, 4.6)
+    p.cubic_to(11.0, 3.772, 11.672, 3.1, 12.5, 3.1)
+    p.cubic_to(13.328, 3.1, 14.0, 3.772, 14.0, 4.6)
+    p.line_to(14.0, 9.8)
+    p.cubic_to(14.0, 12.451, 11.851, 14.6, 9.2, 14.6)
+    p.line_to(6.6, 14.6)
+    p.cubic_to(5.5, 14.6, 3.903, 13.945, 3.303, 13.345)
+    p.line_to(2.172, 12.214)
+    p.cubic_to(1.586, 11.628, 1.585, 10.679, 2.171, 10.093)
+    p.cubic_to(2.757, 9.507, 3.707, 9.507, 4.293, 10.093)
+    p.close()
+    p.move_to(8.0, 4.2)
+    p.line_to(8.0, 8.2)
+    p.move_to(11.0, 4.6)
+    p.line_to(11.0, 8.2)
+    p
+}
+
+/// A pen at 45 degrees with its solid nib down to the left.
+priv fn draw_pen(mut c: gfx.Canvas, color: gfx.Color, line: gfx.Paint) needs { sk.Lib } {
+    c.save()
+    c.translate(8.0, 8.0)
+    c.rotate(-45.0)
+    c.draw_path(poly([-8.5, 0.0, -5.1, 2.1, -5.1, -2.1], true), gfx.Paint.fill(color))
+    let body: gfx.Path = gfx.Path.new()
+    body.move_to(-8.5, 0.0)
+    body.line_to(-5.1, 2.1)
+    body.line_to(5.5, 2.1)
+    body.cubic_to(6.66, 2.1, 7.6, 1.16, 7.6, 0.0)
+    body.cubic_to(7.6, -1.16, 6.66, -2.1, 5.5, -2.1)
+    body.line_to(-5.1, -2.1)
+    body.close()
+    c.draw_path(body, line)
+    c.restore()
+}
+
+/// A highlighter with a chisel tip, over the translucent band it draws.
+priv fn draw_marker(mut c: gfx.Canvas, color: gfx.Color, line: gfx.Paint) needs { sk.Lib } {
+    c.draw_line(2.5, 13.6, 13.5, 13.6, round_stroke(color.fade(0.45), 3.0))
+    c.save()
+    c.translate(8.0, 6.5)
+    c.rotate(-45.0)
+    put_rrect(mut c, SkRect.xywh(-5.0, -2.6, 9.0, 5.2), 1.2, line)
+    let nib: gfx.Path = poly([-5.0, -1.8, -8.2, -0.4, -7.0, 1.8, -5.0, 1.8], true)
+    c.draw_path(nib, gfx.Paint.fill(color.fade(0.45)))
+    c.draw_path(nib, line)
+    c.restore()
+}
+
+/// A rubber eraser at 45 degrees, its worn tip flat on the line it cleans.
+priv fn draw_eraser(mut c: gfx.Canvas, color: gfx.Color, line: gfx.Paint) needs { sk.Lib } {
+    let tip: gfx.Path = gfx.Path.new()
+    tip.move_to(4.25, 13.0)
+    tip.line_to(2.75, 11.5)
+    tip.quad_to(1.75, 10.5, 2.75, 9.5)
+    tip.line_to(5.1, 7.15)
+    tip.line_to(9.1, 11.15)
+    tip.line_to(7.25, 13.0)
+    tip.close()
+    c.draw_path(tip, gfx.Paint.fill(color.fade(0.25)))
+    let body: gfx.Path = gfx.Path.new()
+    body.move_to(4.25, 13.0)
+    body.line_to(2.75, 11.5)
+    body.quad_to(1.75, 10.5, 2.75, 9.5)
+    body.line_to(8.75, 3.5)
+    body.quad_to(9.75, 2.5, 10.75, 3.5)
+    body.line_to(12.75, 5.5)
+    body.quad_to(13.75, 6.5, 12.75, 7.5)
+    body.line_to(7.25, 13.0)
+    body.close()
+    c.draw_path(body, line)
+    c.draw_line(5.1, 7.15, 9.1, 11.15, line)
+    c.draw_line(7.25, 13.0, 14.0, 13.0, line)
+}
+
+priv fn draw_moon(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
+    let cut: gfx.Path = gfx.Path.new()
+    cut.add_oval(x - 1.5, y - 7.5, 10.0, 10.0)
+    let disc: gfx.Path = gfx.Path.new()
+    disc.add_oval(x - 6.0, y - 6.0, 12.0, 12.0)
+    c.save()
+    c.clip_out_path(cut)
+    c.draw_path(disc, gfx.Paint.fill(color))
+    c.restore()
+}
+
+priv fn draw_sun(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
+    c.draw_circle(x, y, 3.2, gfx.Paint.fill(color))
+    for k in 0..8u64 {
+        let turn: f32 = k.to_f32() * (std.f32.PI / 4.0)
+        let dx: f32 = turn.cos()
+        let dy: f32 = turn.sin()
+        c.draw_line(x + dx * 5.2, y + dy * 5.2, x + dx * 7.0, y + dy * 7.0, round_stroke(color, 1.4))
+    }
+}
+
+priv fn draw_doc_icon(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
+    let line: gfx.Paint = round_stroke(color, 1.4)
+    let page: gfx.Path = poly(
+        [x - 4.5, y - 6.5, x + 1.5, y - 6.5, x + 4.5, y - 3.5, x + 4.5, y + 6.5, x - 4.5, y + 6.5],
+        true,
+    )
+    c.draw_path(page, line)
+    c.draw_path(poly([x + 1.5, y - 6.5, x + 1.5, y - 3.5, x + 4.5, y - 3.5], false), line)
+    c.draw_line(x - 2.0, y + 0.5, x + 2.0, y + 0.5, line)
+    c.draw_line(x - 2.0, y + 3.5, x + 2.0, y + 3.5, line)
+}

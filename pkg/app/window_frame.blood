@@ -1,0 +1,37 @@
+/// Draws the Windows custom caption buttons and Windows 10 top edge on top of the tab strip.
+namespace app
+
+priv fn map_caption_button(btn: Option<mac.WindowButton>) -> Option<render.CaptionButton> {
+    match btn {
+        .Some(.Minimize) => .Some(.Minimize)
+        .Some(.Maximize) => .Some(.Maximize)
+        .Some(.Close) => .Some(.Close)
+        .None => .None
+    }
+}
+
+priv fn paint_window_frame(mut c: gfx.Canvas, theme: render.ThemeMode) needs { mac.Sys, sk.Lib } {
+    let bar = mac.title_bar()
+    let .Some(drawn) = bar.drawn else { return }
+    let (w, _) = window_size()
+    let height = strip_height()
+    let scale = mac.scale_factor().to_f32()
+    let accent: Option<gfx.Color> = match drawn.accent {
+        .Some(rgb) => .Some(gfx.rgb(rgb))
+        .None => .None
+    }
+    render.draw_window_frame(mut c, render.WindowFrame {
+        width: w.to_f32(),
+        height: height.to_f32(),
+        buttons_left: drawn.left.to_f32(),
+        button_width: drawn.width.to_f32(),
+        theme: render.Theme.for_mode(theme),
+        hot: map_caption_button(drawn.hot),
+        pressed: map_caption_button(drawn.pressed),
+        maximized: drawn.maximized,
+        active: drawn.active,
+        edge: drawn.edge,
+        accent,
+        scale: if scale > 0.0 { scale } else { 1.0 },
+    })
+}

@@ -479,21 +479,27 @@ test "write atomic follows a symlink, keeps permissions and reports a missing fo
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("blood-src-link")?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let real: str = dir.join("real.html")?
-        let link: str = dir.join("link.html")?
-        std.sys.write_text(real, "old")?
-        set_mode(real, 0x1A0)?
-        std.sys.Fs.symlink(real, link)?
-        let _ = write_atomic(link, "new")?
-        assert std.sys.Fs.read_text(real)? == "new"
-        assert std.sys.Fs.read_link(link)? == real
-        assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0
-        assert std.sys.Fs.list(dir.path())?.len() == 2
+        if !(std.os.target() is .Windows) {
+            let real: str = dir.join("real.html")?
+            let link: str = dir.join("link.html")?
+            std.sys.write_text(real, "old")?
+            set_mode(real, 0x1A0)?
+            std.sys.Fs.symlink(real, link)?
+            let _ = write_atomic(link, "new")?
+            assert std.sys.Fs.read_text(real)? == "new"
+            assert std.sys.Fs.read_link(link)? == real
+            assert std.sys.Fs.stat(real)?.mode.to_u32() & 0x1FF == 0x1A0
+            assert std.sys.Fs.list(dir.path())?.len() == 2
+        }
 
         let lost = try write_atomic(dir.join("no/such.html")?, "x")
         assert lost is .Err(.Io(_))
         if lost is .Err(e) {
-            assert "$e" == "I/O error: No such file or directory (os error 2)"
+            if !(std.os.target() is .Windows) {
+                assert "$e" == "I/O error: No such file or directory (os error 2)"
+            } else {
+                assert "$e".starts_with("I/O error:")
+            }
         }
     }
 }

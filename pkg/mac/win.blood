@@ -1,0 +1,288 @@
+/// The window on Windows: Win32 windowing, custom chrome, dialogs, clipboard and Direct3D 11,
+/// matching the Linux (`linux.blood`) and macOS (`window.blood`) facade.
+namespace mac
+
+@repr(C) @derive(Copy)
+pub struct WinRawEvent {
+    pub kind: u32
+    pub flags: u32
+    pub u0: u32
+    pub u1: u32
+    pub u64_0: u64
+    pub f0: f64
+    pub f1: f64
+    pub f2: f64
+    pub text_len: u32
+    pub _pad: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct WinTitleBarInfo {
+    pub middle: f64
+    pub buttons_end: f64
+    pub left: f64
+    pub width: f64
+    pub drawn: i32
+    pub hot: i32
+    pub pressed: i32
+    pub maximized: i32
+    pub active: i32
+    pub edge: i32
+    pub has_accent: i32
+    pub accent: u32
+}
+
+/// Main thread only.
+pub extern service Win32 {
+    @target(os: "windows")
+    fn open(
+        title: [u8], width: f64, height: f64, min_w: f64, min_h: f64,
+        resizable: i32, activate: i32, behind: i32, transparent: i32, own_bar: i32,
+    ) -> i32 = "nk_win_open"
+    @target(os: "windows") fn close() = "nk_win_close"
+    @target(os: "windows") fn next_event(timeout_ns: u64, mut out: WinRawEvent) -> i32 = "nk_win_next_event"
+    @target(os: "windows") fn event_text(mut out: [u8]) -> u32 = "nk_win_event_text"
+    @target(os: "windows") fn request_redraw() = "nk_win_request_redraw"
+    @target(os: "windows") fn set_live_handler(handler: std.ffi.CFn<fn(u64) -> ()>, ctx: u64) = "nk_win_set_live_handler"
+    @target(os: "windows") fn surface_size(mut out: Metrics) = "nk_win_surface_size"
+    @target(os: "windows") fn window_id() -> u64 = "nk_win_window_id"
+    @target(os: "windows") fn set_title(title: [u8]) = "nk_win_set_title"
+    @target(os: "windows") fn set_theme(dark: i32) = "nk_win_set_theme"
+    @target(os: "windows") fn system_theme() -> i32 = "nk_win_system_theme"
+    @target(os: "windows") fn set_cursor(cursor_id: i32) = "nk_win_set_cursor"
+    @target(os: "windows") fn focus() = "nk_win_focus"
+    @target(os: "windows") fn is_fullscreen() -> i32 = "nk_win_is_fullscreen"
+    @target(os: "windows") fn set_fullscreen(on: i32) = "nk_win_set_fullscreen"
+    @target(os: "windows") fn set_ime_allowed(allowed: i32) = "nk_win_set_ime_allowed"
+    @target(os: "windows") fn set_ime_cursor_area(x: f64, y: f64, w: f64, h: f64) = "nk_win_set_ime_cursor_area"
+    @target(os: "windows") fn set_clipboard(bytes: [u8]) -> i32 = "nk_win_set_clipboard"
+    @target(os: "windows") fn clipboard_read() -> i32 = "nk_win_clipboard_read"
+    @target(os: "windows") fn clipboard_copy(mut out: [u8]) -> u32 = "nk_win_clipboard_copy"
+    @target(os: "windows") fn set_clipboard_napkin(payload: [u8], fallback: [u8]) -> i32 = "nk_win_set_clipboard_napkin"
+    @target(os: "windows") fn clipboard_napkin_read() -> i32 = "nk_win_clipboard_napkin_read"
+    @target(os: "windows") fn clipboard_files_read() -> i32 = "nk_win_clipboard_files_read"
+    @target(os: "windows") fn clipboard_png_read(most: u64) -> i32 = "nk_win_clipboard_png_read"
+    @target(os: "windows") fn set_clipboard_png(bytes: [u8]) -> i32 = "nk_win_set_clipboard_png"
+    @target(os: "windows") fn local_time(mut out: [u8]) -> u32 = "nk_win_local_time"
+    @target(os: "windows") fn refresh_rate() -> f64 = "nk_win_refresh_rate"
+    @target(os: "windows") fn pick_folder(title: [u8], dir: [u8]) -> u64 = "nk_win_pick_folder"
+    @target(os: "windows") fn save_file(title: [u8], dir: [u8], name: [u8]) -> u64 = "nk_win_save_file"
+    @target(os: "windows") fn present_bgra(bgra: [u8], w: i32, h: i32) -> i32 = "nk_win_present_bgra"
+    @target(os: "windows") fn title_bar(mut out: WinTitleBarInfo) = "nk_win_title_bar"
+    @target(os: "windows") fn set_title_bar(height: f64, rects: [f64]) = "nk_win_set_title_bar"
+    @target(os: "windows") fn hit_test_title(
+        client_w: i32, x_px: i32, y_px: i32, scale: f64, bar_h: f64,
+        band: i32, side: i32, maximized: i32, taken: [f64],
+    ) -> i32 = "nk_win_hit_test_title"
+    @target(os: "windows") fn prepare_stdio(has_args: i32) -> i32 = "nk_win_prepare_stdio"
+    @target(os: "windows") fn d3d_window_device() -> u64 = "nk_d3d_window_device"
+    @target(os: "windows") fn d3d_window_queue() -> u64 = "nk_d3d_window_queue"
+    @target(os: "windows") fn d3d_next_frame(mut w: u32, mut h: u32) -> u64 = "nk_d3d_next_frame"
+    @target(os: "windows") fn d3d_present() = "nk_d3d_present"
+}
+
+fn open_win(config: WindowConfig) needs { Sys } fails { Error } {
+    if std.os.target() is .Windows {
+        let rc = Win32.open(
+            std.bytes.of_str(config.title),
+            config.width, config.height, config.min_width, config.min_height,
+            if config.resizable { 1 } else { 0 },
+            if config.activate { 1 } else { 0 },
+            if config.behind { 1 } else { 0 },
+            if config.transparent { 1 } else { 0 },
+            if config.own_title_bar { 1 } else { 0 },
+        )
+        if rc == 0 { return }
+        if rc == -1 { fail .AlreadyOpen }
+        fail .NoDisplay
+    }
+    fail .NotBuilt
+}
+
+fn next_win(timeout_ns: u64) -> Option<Event> needs { Sys } {
+    if std.os.target() is .Windows {
+        let raw = WinRawEvent { kind: 0, flags: 0, u0: 0, u1: 0, u64_0: 0, f0: 0.0, f1: 0.0, f2: 0.0, text_len: 0, _pad: 0 }
+        if Win32.next_event(timeout_ns, mut raw) == 0 { return .None }
+        let text = ""
+        if raw.text_len > 0 {
+            let buf: Vec<u8> = Vec.filled<u8>(raw.text_len.to_u64(), 0)
+            let n = Win32.event_text(mut buf)
+            text = std.text.from_utf8_lossy(buf[0..n.to_u64()])
+        }
+        return win_raw_event(raw, text)
+    }
+    .None
+}
+
+/// On Windows (as on Linux), Ctrl maps to `meta` so primary shortcuts work identically everywhere.
+fn win_modifiers(bits: u32) -> ModifiersState {
+    ModifiersState {
+        shift: (bits & 1) != 0,
+        control: (bits & 8) != 0,
+        alt: (bits & 4) != 0,
+        meta: (bits & 2) != 0,
+    }
+}
+
+priv fn win_raw_event(raw: WinRawEvent, text: str) -> Option<Event> needs { Sys } {
+    match raw.kind {
+        1 => .Some(.Woken)
+        2 => .Some(.RedrawRequested)
+        3 => .Some(.CloseRequested)
+        4 => .Some(.QuitRequested)
+        5 => .Some(.SurfaceResized { width: raw.u0, height: raw.u1, scale_factor: raw.f0 })
+        6 => .Some(.ScaleFactorChanged { width: raw.u0, height: raw.u1, scale_factor: raw.f0 })
+        7 => .Some(.Focused(raw.flags != 0))
+        8 => .Some(.ThemeChanged(if raw.u0 != 0 { .Dark } else { .Light }))
+        9 => .Some(.PointerMoved { x: raw.f0, y: raw.f1 })
+        10 => .Some(.PointerEntered { x: raw.f0, y: raw.f1 })
+        11 => .Some(.PointerLeft { x: raw.f0, y: raw.f1 })
+        12 => .Some(.PointerButton {
+            state: if raw.flags != 0 { .Pressed } else { .Released },
+            button: match raw.u0 {
+                0 => .Left
+                1 => .Right
+                2 => .Middle
+                3 => .Back
+                4 => .Forward
+                n => .Other(n)
+            },
+            x: raw.f0,
+            y: raw.f1,
+            clicks: raw.u1,
+            activation: false,
+        })
+        13 => {
+            let scale = scale_factor()
+            let py = raw.u64_0.to_i64().to_f64() / (if scale > 0.0 { scale } else { 1.0 })
+            .Some(.MouseWheel {
+                delta: .LineDelta(raw.f0, raw.f1),
+                phase: .Ended,
+                source: .Wheel,
+                x: raw.f2,
+                y: py,
+            })
+        }
+        14 => .Some(.KeyboardInput(win_key_event(raw.u0, raw.u1, raw.flags, text)))
+        15 => .Some(.ModifiersChanged(win_modifiers(raw.u0)))
+        16 => .Some(.Ime(.Preedit(text.clone(), .None)))
+        17 => .Some(.Ime(.Commit(text.clone())))
+        18 => .Some(.OpenFiles(split_paths(std.bytes.of_str(text))))
+        19 => .Some(.DialogClosed {
+            token: raw.u64_0,
+            path: if raw.flags != 0 && !text.is_empty() { .Some(text.clone()) } else { .None },
+        })
+        20 => .Some(.FilesDropped { x: raw.f0, y: raw.f1, paths: split_paths(std.bytes.of_str(text)) })
+        _ => .None
+    }
+}
+
+priv fn win_button_of(code: i32) -> Option<WindowButton> {
+    match code {
+        1 => .Some(.Minimize)
+        2 => .Some(.Maximize)
+        3 => .Some(.Close)
+        _ => .None
+    }
+}
+
+fn win_title_bar() -> TitleBar needs { Sys } {
+    if std.os.target() is .Windows {
+        let info = WinTitleBarInfo {
+            middle: 0.0, buttons_end: 0.0, left: 0.0, width: 0.0,
+            drawn: 0, hot: 0, pressed: 0, maximized: 0, active: 1, edge: 0, has_accent: 0, accent: 0,
+        }
+        Win32.title_bar(mut info)
+        let drawn: Option<DrawnButtons> = if info.drawn != 0 {
+            .Some(DrawnButtons {
+                left: info.left,
+                width: info.width,
+                hot: win_button_of(info.hot),
+                pressed: win_button_of(info.pressed),
+                maximized: info.maximized != 0,
+                active: info.active != 0,
+                edge: info.edge != 0,
+                accent: if info.has_accent != 0 { .Some(info.accent) } else { .None },
+            })
+        } else {
+            .None
+        }
+        return TitleBar { middle: info.middle, buttons_end: info.buttons_end, drawn }
+    }
+    TitleBar {}
+}
+
+fn win_set_title_bar(height: f64, taken: [(f64, f64, f64, f64)]) needs { Sys } {
+    if std.os.target() is .Windows {
+        let flat: Vec<f64> = Vec.with_capacity(taken.len() * 4)
+        for r in taken {
+            flat.push(r.0)
+            flat.push(r.1)
+            flat.push(r.2)
+            flat.push(r.3)
+        }
+        Win32.set_title_bar(height, flat)
+    }
+}
+
+fn win_clipboard_text() -> Option<str> needs { Sys } {
+    if std.os.target() is .Windows {
+        let len = Win32.clipboard_read()
+        if len < 0 { return .None }
+        if len == 0 { return .Some("") }
+        let buf: Vec<u8> = Vec.filled<u8>(len.to_u64(), 0)
+        let n = Win32.clipboard_copy(mut buf)
+        return .Some(std.text.from_utf8_lossy(buf[0..n.to_u64()]))
+    }
+    .None
+}
+
+fn win_clipboard_napkin() -> Option<str> needs { Sys } {
+    if std.os.target() is .Windows {
+        let len = Win32.clipboard_napkin_read()
+        if len < 0 { return .None }
+        if len == 0 { return .Some("") }
+        let buf: Vec<u8> = Vec.filled<u8>(len.to_u64(), 0)
+        let n = Win32.clipboard_copy(mut buf)
+        return .Some(std.text.from_utf8_lossy(buf[0..n.to_u64()]))
+    }
+    .None
+}
+
+fn win_clipboard_files() -> Vec<str> needs { Sys } {
+    if std.os.target() is .Windows {
+        let len = Win32.clipboard_files_read()
+        if len <= 0 { return [] }
+        let buf: Vec<u8> = Vec.filled<u8>(len.to_u64(), 0)
+        let n = Win32.clipboard_copy(mut buf)
+        return split_paths(buf[0..n.to_u64()])
+    }
+    []
+}
+
+fn win_clipboard_picture(most: u64) -> ClipboardPicture needs { Sys } {
+    if std.os.target() is .Windows {
+        let len = Win32.clipboard_png_read(most)
+        if len == -2 { return .TooLarge }
+        if len <= 0 { return .None }
+        let buf: Vec<u8> = Vec.filled<u8>(len.to_u64(), 0)
+        let n = Win32.clipboard_copy(mut buf)
+        return .Png(buf[0..n.to_u64()].to_vec())
+    }
+    .None
+}
+
+fn win_local_time() -> Option<str> needs { Sys } {
+    if std.os.target() is .Windows {
+        let buf: Vec<u8> = Vec.filled<u8>(32, 0)
+        let n = Win32.local_time(mut buf)
+        if n > 0 { return .Some(std.text.from_utf8_lossy(buf[0..n.to_u64()])) }
+    }
+    .None
+}
+
+/// Attaches to a parent console when invoked from the CLI shim or with CLI args on Windows,
+/// returning true when started standalone from Explorer or the Start Menu.
+pub fn prepare_stdio(has_args: bool) -> bool needs { Sys } {
+    if std.os.target() is .Windows { Win32.prepare_stdio(if has_args { 1 } else { 0 }) != 0 } else { false }
+}

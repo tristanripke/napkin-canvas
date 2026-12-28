@@ -381,7 +381,7 @@ fn Screens.on_event(mut s: Screens, event: mac.Event, qa: Qa) -> bool needs { Ap
             let name = shortcut_key(key.logical_key, key.physical_key)
             let held = s.modifiers()
             // On a Mac this one is in the menu
-            if std.os.target() is .Linux && name == "q" && key.state == .Pressed && held.meta && !held.shift && !held.alt && !held.control { return true }
+            if !(std.os.target() is .MacOs) && name == "q" && key.state == .Pressed && held.meta && !held.shift && !held.alt && !held.control { return true }
             if key.state != .Pressed || !s.on_shortcut(name, held, key.repeat) { s.pass_on(event) }
         }
         .Focused(false) => {
@@ -391,8 +391,17 @@ fn Screens.on_event(mut s: Screens, event: mac.Event, qa: Qa) -> bool needs { Ap
         }
         .FilesHovered { x, y, count } => if s.showing == .Board { s.pass_on(.FilesHovered { x, y: y - strip_height(), count }) }
         .FilesDropped { x, y, paths } => s.on_files_dropped(model.Point.new(x, y - strip_height()), paths)
-        // The panel belongs to it, whatever shows by now.
-        .DialogClosed { .. } => s.home.on_event(mut s.ui, event)
+        // Route Save As completions to any board waiting on a PDF export, else to the home screen.
+        .DialogClosed { token, path } => {
+            let handled = false
+            for i in 0..s.tab_count() {
+                if s.tabs[i].is_open() && s.tabs[i].view[0].on_pdf_dialog(token, path.clone()) {
+                    handled = true
+                    break
+                }
+            }
+            if !handled { s.home.on_event(mut s.ui, event) }
+        }
         _ => s.pass_on(event)
     }
     s.follow_up()
@@ -505,8 +514,8 @@ fn Screens.modifiers(s: Screens) -> mac.ModifiersState { if s.showing == .Board 
 /// The shortcuts that mean the same wherever the person is in the window. Returns whether `key` was
 /// one.
 fn Screens.on_shortcut(mut s: Screens, key: str, held: mac.ModifiersState, again: bool) -> bool needs { AppServices } {
-    // On Linux the Ctrl key is `meta`, as in every other shortcut
-    let control = held.control && !held.meta || std.os.target() is .Linux && held.meta && !held.control
+    // On Linux and Windows the Ctrl key is `meta`, as in every other shortcut
+    let control = held.control && !held.meta || !(std.os.target() is .MacOs) && held.meta && !held.control
     if key == "Tab" && control && !held.alt {
         s.step_tab(!held.shift)
         return true
@@ -578,6 +587,7 @@ fn Screens.draw(mut s: Screens) needs { Drawing } {
     if s.showing != .Board { s.home.draw(mut frame.canvas, mut s.ui, update) }
     frame.canvas.restore()
     s.strip.paint(mut frame.canvas, mut s.ui, s.theme())
+    paint_window_frame(mut frame.canvas, s.theme())
     s.frames.finish(move frame, s.ui)
     if board { s.tabs[s.front].view[0].shown(s.frames, targets, now) }
     if again { mac.request_redraw() }

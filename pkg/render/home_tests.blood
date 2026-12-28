@@ -56,6 +56,39 @@ test "scrolling to a card shows all of it and moves no more than it must" {
     assert layout.cards_near(0.0, 2) == (0, 2)
 }
 
+test "a single agent connect entry draws one footer button aligned to the content edge" {
+    provide { sk.Lib, std.sys.SystemFs } {
+        let ui = Ui.new()
+        let connect = some_connect()
+        let cards: Vec<HomeCard> = [some_card("demo-deck")]
+        let targets = paint_home(some_home(Theme.DARK, (1440.0, 860.0), cards, connect), mut ui)
+        let btn = find_target(targets, "home:connect:0")
+        let (x0, _) = content_span(1440.0)
+        assert (btn.x - x0.to_f64()).abs() < 0.5
+        assert btn.w > 120.0
+        ui.free()
+    }
+}
+
+/// With `PAINT_OUT`, a folder, the home screen footer is drawn there in both themes.
+test "pictures of the home screen footer" {
+    provide { sk.Lib, std.sys.Host } {
+        let .Some(to) = std.sys.Env.var("PAINT_OUT") else { return }
+        let ui = Ui.new()
+        let connect = some_connect()
+        let cards: Vec<HomeCard> = [some_card("demo-deck")]
+        let (vw, vh): (f32, f32) = (1120.0, 120.0)
+        for (theme, name) in [(Theme.DARK, "dark"), (Theme.LIGHT, "light")] {
+            let home = some_home(theme, (vw, 860.0), cards, connect)
+            let c = frame_canvas((vw, vh), 2.0)
+            c.translate(0.0, -(860.0 - vh))
+            let _ = draw_home(mut c, home, mut ui)
+            save_picture("$to/home-footer-$name.png", move c, ui, (vw * 2.0).to_i32(), (vh * 2.0).to_i32())?
+        }
+        ui.free()
+    }
+}
+
 test "every part of the home screen can be clicked where it is drawn" {
     provide { sk.Lib, std.sys.SystemFs } {
         let ui = Ui.new()

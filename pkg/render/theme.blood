@@ -32,6 +32,8 @@ pub struct Theme {
     pub text_muted: gfx.Color
     /// Brand accent (primary buttons, active tool).
     pub accent: gfx.Color
+    /// The accent as text on `hud_bg` and `surface`, light enough to read in the dark theme.
+    pub accent_text: gfx.Color
     /// Selection frames and resize handles.
     pub selection: gfx.Color
     /// Translucent fill inside marquee / selected element boxes.
@@ -73,6 +75,7 @@ pub const Theme.DARK: Theme = Theme {
     text: gfx.rgb(0xffffff),
     text_muted: gfx.rgb(0xa1a6b0),
     accent: gfx.rgb(0x2563eb),
+    accent_text: gfx.rgb(0x60a5fa),
     selection: gfx.rgb(0x3b82f6),
     selection_fill: hex8(0x3b82f6, 0x2e),
     hover: gfx.rgb(0x60a5fa),
@@ -101,6 +104,7 @@ pub const Theme.LIGHT: Theme = Theme {
     text: gfx.rgb(0x18191c),
     text_muted: gfx.rgb(0x6b6e76),
     accent: gfx.rgb(0x2563eb),
+    accent_text: gfx.rgb(0x2563eb),
     selection: gfx.rgb(0x2563eb),
     selection_fill: hex8(0x2563eb, 0x1f),
     hover: gfx.rgb(0x3b82f6),

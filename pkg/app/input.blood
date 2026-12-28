@@ -235,6 +235,7 @@ pub struct CanvasInteraction {
     pub editing_card: Option<str> = .None
     /// Resize grip under the pointer (for the cursor).
     pub hovered_handle: Option<ResizeHandle> = .None
+    pub hovered_port: bool = false
     pub drag: Option<DragAction> = .None
     /// What the cards being moved or resized line up with where they are now.
     pub guides: Vec<render.SnapGuide> = []
@@ -637,6 +638,14 @@ priv fn select_press(
         it.drag = .Some(.ResizeCard { card_id: move id, handle, start_world: world, orig })
         return true
     }
+    // Dragging the connect port beside a lone selected card starts a wire immediately.
+    if lone_connect_port(it, board, press.screen) {
+        let id = it.selected_cards[0].clone()
+        press.card_id = .Some(id.clone())
+        press.was_selected = true
+        it.drag = .Some(.WireConnect { from_card_id: move id, current_world: world })
+        return true
+    }
 
     let .Some(i) = pick_card(it, board, world) else {
         let _ = register_click(mut it, press.screen, .None)
@@ -961,6 +970,7 @@ priv fn update_hover(mut it: CanvasInteraction, world: model.Point, board: model
         .None
     }
     it.hovered_handle = if it.tool == .Select && it.active_artboard_id.is_none() { lone_grip(it, board, world) } else { .None }
+    it.hovered_port = it.tool == .Select && it.active_artboard_id.is_none() && it.hovered_handle.is_none() && lone_connect_port(it, board, render.world_to_screen(it.camera, world))
 }
 
 /// The grip under `world` of the one selected card. Ink has none.
@@ -968,6 +978,15 @@ priv fn lone_grip(it: CanvasInteraction, board: model.Board, world: model.Point)
     if it.selected_cards.len() != 1 { return .None }
     let .Some(card) = board.card(it.selected_cards[0]) else { return .None }
     if card.kind == .Ink { .None } else { hit_test_resize_handle(card, world, it.camera.z) }
+}
+
+/// Whether `screen` lands on the connect port grip beside the one selected card's right edge.
+priv fn lone_connect_port(it: CanvasInteraction, board: model.Board, screen: model.Point) -> bool {
+    if it.selected_cards.len() != 1 { return false }
+    let .Some(card) = board.card(it.selected_cards[0]) else { return false }
+    if !is_connectable(card) { return false }
+    let p = render.card_connect_port(card.rect(), it.camera)
+    dist(screen, p) <= render.PORT_RADIUS.to_f64() + 4.0
 }
 
 /// Primary button released at `screen`.
@@ -1549,6 +1568,7 @@ pub fn CanvasInteraction.cursor_hint(it: CanvasInteraction) -> CursorHint {
     if it.space_held || it.tool == .Hand { return .Grab }
     if it.inline_editing { return .Text }
     if it.hovered_handle is .Some(handle) { return .Resize(handle) }
+    if it.hovered_port { return .Crosshair }
     match it.tool {
         .Select | .Hand => .Default,
         .Text => .Text,

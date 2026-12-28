@@ -270,7 +270,7 @@ test "the home screen, the tabs and the menus look the same" {
                         }
                         let c = frame_canvas(home.viewport, scale)
                         let _ = if k == 4 { draw_picker(mut c, home, mut ui) } else { draw_home(mut c, home, mut ui) }
-                        let row = TabRow.new(mut ui, (if k == 4 { 500.0 } else { 1200.0 }, 40.0), 90.0, tabs)
+                        let row = TabRow.new(mut ui, (if k == 4 { 500.0 } else { 1200.0 }, 40.0), 90.0, 0.0, tabs, false)
                         let _ = draw_tab_strip(mut c, TabStrip {
                             viewport: (1200.0, 800.0), height: 40.0, theme, row, labels: tabs, front: .Some(1), hovered: .Some("tab:2"), scroll: 9.0,
                             menu: if k == 1 { .Some(3) } else { .None },

@@ -35,7 +35,7 @@ test "a board is opened by name only when one board has it" {
 test "the list of boards says where each one is" {
     provide { std.sys.Host, std.sys.FsSys } {
         let now = 1_000_000 + 2 * 3_600_000
-        let here = std.sys.cwd()?
+        let here = doc.clean_path(std.sys.cwd()?)
         let open = model.summarize(listed(here, 4))
         open.artboards = 12
         open.cards = 15

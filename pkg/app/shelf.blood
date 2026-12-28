@@ -82,8 +82,9 @@ pub fn Shelf.set_records(mut s: Shelf, records: [model.BoardRecord]) needs { sk.
             entry.picture = known.picture
             if known.summary is .Some(summary) {
                 // The time it was opened comes from the list, not from the last look.
-                summary.record = record.clone()
-                entry.summary = .Some(summary)
+                let updated = summary.clone()
+                updated.record = record.clone()
+                entry.summary = .Some(updated)
             }
         }
         s.entries.push(entry)

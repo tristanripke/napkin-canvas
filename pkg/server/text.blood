@@ -161,17 +161,39 @@ priv fn order_key(x: f64) -> u64 {
 
 // ----- paths ----------------------------------------------------------------------------
 
+priv fn clean_slashes(path: str) -> str {
+    if path.contains("\\") { path.replace("\\", "/") } else { path.clone() }
+}
+
+priv fn is_drive_prefix(part: str) -> bool {
+    part.len() == 2 && part.byte(1) == ':' && ((part.byte(0) >= 'A' && part.byte(0) <= 'Z') || (part.byte(0) >= 'a' && part.byte(0) <= 'z'))
+}
+
+priv fn is_abs_path(path: str) -> bool {
+    let clean = clean_slashes(path)
+    clean.starts_with("/") || (clean.len() >= 3 && is_drive_prefix(clean[0..2].clone()) && clean.byte(2) == '/')
+}
+
 priv fn join_path(base: str, child: str) -> str {
-    if child.starts_with("/") || base.is_empty() { return child.clone() }
-    if base.ends_with("/") { "$base$child" } else { "$base/$child" }
+    let b = clean_slashes(base)
+    let c = clean_slashes(child)
+    if is_abs_path(c) || b.is_empty() { return c }
+    if b.ends_with("/") { "$b$c" } else { "$b/$c" }
 }
 
 /// The parts between slashes; `.` is kept only at the start of a relative path.
 priv fn path_parts(path: str) -> Vec<str> {
+    let clean = clean_slashes(path)
     let out: Vec<str> = []
     let first = true
-    for part in path.split("/") {
-        if !part.is_empty() && (part != "." || (first && !path.starts_with("/"))) { out.push(part.clone()) }
+    for part in clean.split("/") {
+        if !part.is_empty() && (part != "." || (first && !clean.starts_with("/"))) {
+            if first && is_drive_prefix(part) {
+                out.push(std.text.ascii_upper_str(part.clone()))
+            } else {
+                out.push(part.clone())
+            }
+        }
         first = false
     }
     out
@@ -179,11 +201,15 @@ priv fn path_parts(path: str) -> Vec<str> {
 
 /// `path` below `base`, compared part by part.
 priv fn strip_base(path: str, base: str) -> Option<str> {
-    if path.starts_with("/") != base.starts_with("/") { return .None }
+    if is_abs_path(path) != is_abs_path(base) { return .None }
     let parts = path_parts(path)
     let head = path_parts(base)
     if head.len() > parts.len() { return .None }
-    for i in 0..head.len() { if head[i] != parts[i] { return .None } }
+    let ci = std.os.target() is .Windows
+    for i in 0..head.len() {
+        let same = if ci { lower(head[i]) == lower(parts[i]) } else { head[i] == parts[i] }
+        if !same { return .None }
+    }
     .Some(std.text.join(parts.slice(head.len(), parts.len()), "/"))
 }
 
@@ -193,15 +219,18 @@ priv fn file_name(path: str) -> Option<str> {
     let parts = path_parts(path)
     if parts.is_empty() { return .None }
     let last: str = parts[parts.len() - 1].clone()
-    if last == ".." || last == "." { .None } else { .Some(last) }
+    if last == ".." || last == "." || (parts.len() == 1 && is_drive_prefix(last)) { .None } else { .Some(last) }
 }
 
 /// The folder a path is in; nothing for `/` and the empty path.
 priv fn parent_path(path: str) -> Option<str> {
-    let parts = path_parts(path)
+    let clean = clean_slashes(path)
+    let parts = path_parts(clean)
     if parts.is_empty() { return .None }
+    if parts.len() == 1 && is_drive_prefix(parts[0]) { return .None }
     let head = std.text.join(parts.slice(0, parts.len() - 1), "/")
-    .Some(if path.starts_with("/") { "/$head" } else { head })
+    if parts.len() == 2 && is_drive_prefix(parts[0]) { return .Some("$head/") }
+    .Some(if clean.starts_with("/") { "/$head" } else { head })
 }
 
 priv fn last_dot(name: str) -> Option<u64> {
@@ -265,7 +294,7 @@ priv fn exists(path: str) -> bool needs { std.sys.Fs } {
 priv fn real_path(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let real = std.sys.Fs.resolve(path)?
     let _ = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(real))?
-    real
+    clean_slashes(real)
 }
 
 /// `path` with its links resolved, or as it was when it is not there.

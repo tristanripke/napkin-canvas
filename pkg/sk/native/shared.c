@@ -3,7 +3,12 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <crt_externs.h>
 #include <mach-o/dyld.h>
@@ -98,10 +103,16 @@ void nk_give_back(void) {
 
 // Bytes of physical memory, 0 when the system does not say. In C because the numbers behind the names differ between systems.
 uint64_t nk_total_memory_bytes(void) {
+#if defined(_WIN32)
+    MEMORYSTATUSEX st;
+    st.dwLength = sizeof st;
+    return GlobalMemoryStatusEx(&st) ? (uint64_t)st.ullTotalPhys : 0;
+#else
     long pages = sysconf(_SC_PHYS_PAGES);
     long size = sysconf(_SC_PAGESIZE);
     if (pages <= 0 || size <= 0) return 0;
     uint64_t p = (uint64_t)pages, s = (uint64_t)size;
     if (p > UINT64_MAX / s) return 0;
     return p * s;
+#endif
 }

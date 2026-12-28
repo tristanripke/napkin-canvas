@@ -212,11 +212,14 @@ priv fn flag(on: bool) -> u32 { if on { 1 } else { 0 } }
 
 /// What keeps a window from opening here, for a person to read. `None` when nothing does.
 pub fn why_no_window() -> Option<str> needs { Sys } {
-    if std.os.target() is .MacOs { return .None }
-    match Win.can_open() {
-        0 => .None
-        NO_LIBRARIES => .Some("libX11 and libXi are not installed")
-        NOT_BUILT => .Some("this build has none, because the headers of libX11, libXi and libXrandr were not installed when it was made")
-        _ => .Some("there is no X11 display to open it on (on Wayland, XWayland has to run)")
+    if std.os.target() is .MacOs || std.os.target() is .Windows { return .None }
+    if std.os.target() is .Linux {
+        return match Win.can_open() {
+            0 => .None
+            NO_LIBRARIES => .Some("libX11 and libXi are not installed")
+            NOT_BUILT => .Some("this build has none, because the headers of libX11, libXi and libXrandr were not installed when it was made")
+            _ => .Some("there is no X11 display to open it on (on Wayland, XWayland has to run)")
+        }
     }
+    .Some("desktop windows are not supported on this platform")
 }

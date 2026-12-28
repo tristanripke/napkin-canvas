@@ -79,8 +79,15 @@ test "the installer and the app look for the same files" {
 
 test "a program ends when it is no longer wanted, and one that is not there is named" {
     provide { std.sys.Host } {
-        let cmd = std.sys.command("sleep")
-        std.sys.arg(mut cmd, "60")
+        let cmd = if std.os.target() is .Windows {
+            let c = std.sys.command("ping")
+            for a in ["-n", "60", "127.0.0.1"] { std.sys.arg(mut c, a) }
+            c
+        } else {
+            let c = std.sys.command("sleep")
+            std.sys.arg(mut c, "60")
+            c
+        }
         let from = std.sys.Clock.now()
         assert (try run_tool(cmd, { => false })) is .Err(e) && e == stopped()
         assert std.sys.Clock.now() - from < 20_000_000_000

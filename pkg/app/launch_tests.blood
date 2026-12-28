@@ -57,6 +57,8 @@ test "a file is shown in its folder, and a folder itself" {
     let page = reveal_command("/work/deck/01.html", false)
     if std.os.target() is .MacOs {
         assert deck.program == "open" && deck.args == ["-R", "/work/deck"] && page.args == ["-R", "/work/deck/01.html"]
+    } else if std.os.target() is .Windows {
+        assert deck.program == "explorer.exe" && deck.args == ["/select,\\work\\deck"] && page.args == ["/select,\\work\\deck\\01.html"]
     } else {
         assert deck.program == "xdg-open" && deck.args == ["/work/deck"] && page.args == ["/work/deck"]
     }

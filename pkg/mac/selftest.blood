@@ -417,7 +417,7 @@ priv fn check_drops(mut report: Report, target: mac.Obj) needs { mac.Sys, SelfTe
 
 // These two need no window, so CI runs them. The rest of this file runs by hand.
 test "where there is no AppKit nothing is copied" {
-    if std.os.target() is .MacOs { return }
+    if std.os.target() is .MacOs | .Windows { return }
     provide { mac.Sys } {
         assert !mac.set_clipboard_png(PICTURE) && !mac.set_clipboard_napkin("{}", "text") && mac.clipboard_napkin() is .None
     }

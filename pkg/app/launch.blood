@@ -25,8 +25,13 @@ priv fn open_command(exe: str, board: model.BoardRecord, theme: render.ThemeMode
     cmd
 }
 
-/// The command that shows `path`, a file or a folder, in the Finder. On Linux it opens the folder, or the one a file is in.
+/// The command that shows `path`, a file or a folder, in the Finder or file manager.
 priv fn reveal_command(path: str, is_folder: bool) -> std.sys.Command {
+    if std.os.target() is .Windows {
+        let cmd = std.sys.command("explorer.exe")
+        std.sys.arg(mut cmd, "/select,${path.replace("/", "\\")}")
+        return cmd
+    }
     if std.os.target() is .Linux {
         let cmd = std.sys.command("xdg-open")
         std.sys.arg(mut cmd, if is_folder { path.clone() } else { std.path.parent(path) ?? path.clone() })
@@ -67,6 +72,18 @@ priv fn reopen_command(pid: u32, app: str) -> std.sys.Command needs { std.sys.En
 /// A shell starts it and ends at once. The program then belongs to the system, which clears it away
 /// when it ends; a child of this process would stay behind as a zombie until this one ended too.
 priv fn launch(cmd: std.sys.Command) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if std.os.target() is .Windows {
+        if cmd.program.contains("/") || cmd.program.contains("\\") { let _ = std.sys.Fs.stat(cmd.program)? }
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: false })?
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {}
+            .Err(err) => {
+                let std.sys.IoDetachError { child: left, .. } = move err
+                let _ = left.wait()?
+            }
+        }
+        return
+    }
     // The shell would not say so.
     if cmd.program.contains("/") { let _ = std.sys.Fs.stat(cmd.program)? }
     let shell = std.sys.command("/bin/sh")

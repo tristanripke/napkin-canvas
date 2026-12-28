@@ -112,7 +112,7 @@ pub fn hud_hit_test(targets: [HudHitTarget], p: model.Point) -> Option<view HudH
 /// Fixed buttons for a viewport: the tool buttons, PDF export, theme toggle, zoom out, reset, in
 /// and fit and (when the window is large enough) the minimap. None overlap.
 pub fn hud_layout(viewport: (f32, f32)) -> Vec<HudHitTarget> {
-    let l: Layout = Layout.new(viewport)
+    let l: Layout = Layout.new(viewport, false)
     let out: Vec<HudHitTarget> = []
     for i in 0..ActiveTool.ALL.len() { out.push(hit(ActiveTool.ALL[i].hit_id(), l.tool(i))) }
     out.push(hit(HUD_EXPORT_PDF, l.export_pdf))
@@ -148,7 +148,7 @@ pub fn MinimapProjection.to_screen(m: MinimapProjection, p: model.Point) -> mode
 /// too small to show a minimap. Clicking the minimap at `p` should centre the camera on
 /// `projection.to_world(p)`.
 pub fn minimap_projection(board: model.Board, camera: model.Camera, viewport: (f32, f32)) -> Option<MinimapProjection> {
-    let .Some(panel) = Layout.new(viewport).minimap else { return .None }
+    let .Some(panel) = Layout.new(viewport, false).minimap else { return .None }
     let inner: SkRect = panel.inset(8.0, 8.0)
     let rects: Vec<model.Rect> = Vec.with_capacity(board.cards.len() + 1)
     for card in board.cards {
@@ -175,13 +175,14 @@ priv fn is_finite_card(card: model.Card) -> bool {
 
 /// Draws the toolbar and panels in screen space and returns this frame's hit targets.
 pub fn draw_hud(mut c: gfx.Canvas, state: SceneState, mut ui: Ui) -> Vec<HudHitTarget> needs { sk.Lib } {
-    let h: Hud = Hud { s: state, theme: state.theme, l: Layout.new(state.viewport) }
+    let h: Hud = Hud { s: state, theme: state.theme, l: Layout.new(state.viewport, state.show_fps) }
     let targets: Vec<HudHitTarget> = Vec.with_capacity(48)
     if state.active_artboard() is .Some(_) { draw_edit_pill(h, mut c, mut ui, mut targets) }
     draw_top_right(h, mut c, mut ui, mut targets)
     draw_toast(h, mut c, mut ui, mut targets)
     draw_toolbar(h, mut c, mut ui, mut targets)
-    draw_tool_options(h, mut c, mut targets)
+    let options_bar: Option<SkRect> = draw_tool_options(h, mut c, mut targets)
+    draw_tool_tooltip(h, mut c, mut ui, options_bar)
     draw_zoom(h, mut c, mut ui, mut targets)
     draw_minimap(h, mut c, mut targets)
     if state.selected_element is .Some(element) { draw_inspector(h, mut c, mut ui, element, mut targets) }
@@ -217,15 +218,19 @@ priv struct Layout {
     inspector: Pt
 }
 
-fn Layout.new(viewport: (f32, f32)) -> Layout {
+fn Layout.new(viewport: (f32, f32), show_fps: bool) -> Layout {
     let vw: f32 = side_or_zero(viewport.0)
     let vh: f32 = side_or_zero(viewport.1)
     let m: f32 = HUD_MARGIN
 
-    // Top right strip, anchored to the right edge.
+    // Top right strip, anchored to the right edge. On Windows, optional FPS sits left of PDF so
+    // Dark and PDF stay flush beneath the caption buttons.
+    let fps_left_of_pdf: bool = std.os.target() is .Windows
     let fps: SkRect = SkRect.xywh(vw - m - 70.0, m, 70.0, BAR_H)
-    let theme_toggle: SkRect = SkRect.xywh(fps.l - 8.0 - 76.0, m, 76.0, BAR_H)
+    let theme_right: f32 = if show_fps && !fps_left_of_pdf { fps.l - 8.0 } else { vw - m }
+    let theme_toggle: SkRect = SkRect.xywh(theme_right - 76.0, m, 76.0, BAR_H)
     let export_pdf: SkRect = SkRect.xywh(theme_toggle.l - 8.0 - 62.0, m, 62.0, BAR_H)
+    if fps_left_of_pdf { fps = SkRect.xywh(export_pdf.l - 8.0 - 70.0, m, 70.0, BAR_H) }
 
     // Tool bar, bottom centre.
     let n: f32 = ActiveTool.ALL.len().to_f32()
@@ -326,9 +331,9 @@ priv fn draw_logo(mut c: gfx.Canvas, theme: Theme, x: f32, y: f32, size: f32) ne
 }
 
 /// A keyboard shortcut as the system writes it: `⌘O` on macOS, spelled out when the UI font has no glyph
-/// for the key, and `Ctrl+O` on Linux.
+/// for the key, and `Ctrl+O` elsewhere.
 priv fn command_key(ui: Ui, key: view str) -> str needs { sk.Lib } {
-    if std.os.target() is .Linux { "Ctrl+$key" } else if typeface_covers(ui, ui_typeface(ui, false), "⌘") { "⌘$key" } else { "Cmd+$key" }
+    if !(std.os.target() is .MacOs) { "Ctrl+$key" } else if typeface_covers(ui, ui_typeface(ui, false), "⌘") { "⌘$key" } else { "Cmd+$key" }
 }
 
 priv struct Hud {
@@ -379,26 +384,28 @@ priv fn draw_top_right(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<H
     let theme: Theme = h.theme
     let cy: f32 = h.l.export_pdf.cy()
 
-    let fps: f32 = h.s.fps
-    let running: bool = fps.is_finite() && fps > 0.0
-    // Sixty are all there is on one screen, and half on another.
-    let share: f32 = fps / std.f32.max(h.s.screen_fps, 1.0)
-    let fps_color: gfx.Color = if !running {
-        LIVE_GREEN.fade(0.55)
-    } else if share >= 0.8 {
-        LIVE_GREEN
-    } else if share >= 0.45 {
-        AMBER
-    } else {
-        theme.danger
+    if h.s.show_fps {
+        let fps: f32 = h.s.fps
+        let running: bool = fps.is_finite() && fps > 0.0
+        // Sixty are all there is on one screen, and half on another.
+        let share: f32 = fps / std.f32.max(h.s.screen_fps, 1.0)
+        let fps_color: gfx.Color = if !running {
+            LIVE_GREEN.fade(0.55)
+        } else if share >= 0.8 {
+            LIVE_GREEN
+        } else if share >= 0.45 {
+            AMBER
+        } else {
+            theme.danger
+        }
+        let badge: SkRect = h.l.fps.inset(0.0, 5.0)
+        draw_pill(mut c, badge, theme.hud_bg.fade(0.85), .Some(theme.hud_border))
+        let mono: sk.Font = mono_font(ui, 10.5)
+        let label: str = if running { "${fps.round().to_i64()} fps" } else { "Idle" }
+        c.draw_circle(badge.l + 9.0, cy, 2.5, gfx.Paint.fill(fps_color))
+        let tw: f32 = text_width(mut ui, mono, label)
+        put_text(mut c, mut ui, mono, label, badge.l + 15.0 + (badge.width() - 19.0 - tw) / 2.0, cy, theme.text_muted)
     }
-    let badge: SkRect = h.l.fps.inset(0.0, 5.0)
-    draw_pill(mut c, badge, theme.hud_bg.fade(0.85), .Some(theme.hud_border))
-    let mono: sk.Font = mono_font(ui, 10.5)
-    let label: str = if running { "${fps.round().to_i64()} fps" } else { "Idle" }
-    c.draw_circle(badge.l + 9.0, cy, 2.5, gfx.Paint.fill(fps_color))
-    let tw: f32 = text_width(mut ui, mono, label)
-    put_text(mut c, mut ui, mono, label, badge.l + 15.0 + (badge.width() - 19.0 - tw) / 2.0, cy, theme.text_muted)
 
     if theme.is_dark() {
         draw_button(h, mut c, mut ui, h.l.theme_toggle, "Dark", .Moon)
@@ -409,7 +416,8 @@ priv fn draw_top_right(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<H
     draw_button(h, mut c, mut ui, h.l.export_pdf, "PDF", .Page)
     targets.push(hit(HUD_EXPORT_PDF, h.l.export_pdf))
     let free_from: f32 = HUD_MARGIN + if h.s.active_artboard() is .Some(_) { EDIT_PILL_W + 12.0 } else { 0.0 }
-    let right: f32 = h.l.export_pdf.l - 10.0
+    let right_anchor: f32 = if h.s.show_fps && (std.os.target() is .Windows) { h.l.fps.l } else { h.l.export_pdf.l }
+    let right: f32 = right_anchor - 10.0
     if h.s.update is .Some(label) { right = draw_update_pill(mut c, mut ui, theme, label, HUD_UPDATE, free_from, right, cy, mut targets) }
     draw_agent_strip(h, mut c, mut ui, free_from, right, cy, mut targets)
 }
@@ -525,15 +533,83 @@ priv fn draw_toolbar(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<Hud
     for i in 0..ActiveTool.ALL.len() {
         let tool: ActiveTool = ActiveTool.ALL[i]
         let r: SkRect = h.l.tool(i)
+        let id: str = tool.hit_id()
         let active: bool = tool == h.s.tool
-        if active { put_rrect(mut c, r, 9.0, gfx.Paint.fill(theme.accent)) }
+        let hovered: bool = is_at(h.s.hovered_hud, id)
+        if active {
+            put_rrect(mut c, r, 9.0, gfx.Paint.fill(theme.accent))
+        } else if hovered {
+            put_rrect(mut c, r, 9.0, gfx.Paint.fill(theme.text_muted.fade(0.14)))
+        }
         draw_tool_icon(mut c, tool, r.cx(), r.cy() - 1.0, if active { PURE_WHITE } else { theme.text })
         let key: str = std.text.from_scalar(tool.shortcut())
         let color: gfx.Color = if active { PURE_WHITE.fade(0.8) } else { theme.text_muted.fade(0.9) }
         let width: f32 = text_width(mut ui, key_font, key)
         draw_text(mut c, mut ui, key_font, key, r.r - width - 4.0, r.b - 4.0, gfx.Paint.fill(color))
-        targets.push(hit(tool.hit_id(), r))
+        targets.push(hit(id, r))
     }
+}
+
+priv fn tool_tooltip_text(tool: ActiveTool) -> (str, str) {
+    match tool {
+        .Select => ("Select", "Pick & move")
+        .Hand => ("Hand", "Pan canvas")
+        .Area => ("Area", "Group cards")
+        .Note => ("Note", "Add a note")
+        .Idea => ("Sticky", "Quick idea note")
+        .Text => ("Text", "Canvas text")
+        .Connect => ("Connect", "Link two cards")
+        .Pen => ("Pen", "Freehand draw")
+        .Marker => ("Marker", "Highlight")
+        .Eraser => ("Eraser", "Erase strokes")
+        .Shape => ("Shape", "Draw shapes")
+    }
+}
+
+/// Floating tooltip pill above a hovered toolbar button.
+priv fn draw_tool_tooltip(h: Hud, mut c: gfx.Canvas, mut ui: Ui, options_bar: Option<SkRect>) needs { sk.Lib } {
+    let .Some(hovered_id) = h.s.hovered_hud else { return }
+    let found: Option<(ActiveTool, SkRect)> = .None
+    for i in 0..ActiveTool.ALL.len() {
+        let tool: ActiveTool = ActiveTool.ALL[i]
+        if tool.hit_id() == hovered_id {
+            found = .Some((tool, h.l.tool(i)))
+            break
+        }
+    }
+    let .Some((tool, btn)) = found else { return }
+    let (name, desc) = tool_tooltip_text(tool)
+    let key: str = std.text.from_scalar(tool.shortcut())
+    let theme: Theme = h.theme
+    let name_font: sk.Font = ui_font(ui, 11.5, .Medium)
+    let desc_font: sk.Font = ui_font(ui, 11.0, .Regular)
+    let key_font: sk.Font = mono_font(ui, 10.0)
+    let name_w: f32 = text_width(mut ui, name_font, name)
+    let sep_w: f32 = text_width(mut ui, desc_font, " · ")
+    let desc_w: f32 = text_width(mut ui, desc_font, desc)
+    let key_w: f32 = std.f32.max(text_width(mut ui, key_font, key) + 8.0, 18.0)
+    let pad_x: f32 = 10.0
+    let tip_w: f32 = pad_x + name_w + sep_w + desc_w + 8.0 + key_w + pad_x - 2.0
+    let tip_h: f32 = 28.0
+    let anchor_top: f32 = match options_bar {
+        .Some(bar) => if btn.r > bar.l && btn.l < bar.r { bar.t } else { h.l.toolbar.t }
+        .None => h.l.toolbar.t
+    }
+    let x: f32 = std.f32.clamp(btn.cx() - tip_w / 2.0, HUD_MARGIN, std.f32.max(h.l.viewport.0 - HUD_MARGIN - tip_w, HUD_MARGIN))
+    let y: f32 = std.f32.max(anchor_top - 8.0 - tip_h, HUD_MARGIN)
+    let r: SkRect = SkRect.xywh(x.round(), y.round(), tip_w.ceil(), tip_h)
+    draw_panel(mut c, theme, r, 8.0)
+    let cy: f32 = r.cy()
+    let cursor: f32 = r.l + pad_x
+    put_text(mut c, mut ui, name_font, name, cursor, cy, theme.text)
+    cursor += name_w
+    put_text(mut c, mut ui, desc_font, " · ", cursor, cy, theme.text_muted.fade(0.65))
+    cursor += sep_w
+    put_text(mut c, mut ui, desc_font, desc, cursor, cy, theme.text_muted)
+    cursor += desc_w + 8.0
+    let cap: SkRect = SkRect.xywh(cursor, cy - 8.5, key_w, 17.0)
+    put_rrect(mut c, cap, 4.0, gfx.Paint.fill(theme.text_muted.fade(0.14)))
+    put_centered(mut c, mut ui, key_font, key, cap.cx(), cap.cy(), theme.text_muted)
 }
 
 /// The colour the selected drawings share, if they share one; `.None` when none is a drawing.
@@ -553,16 +629,16 @@ priv fn selected_ink(s: SceneState) -> Option<Option<model.InkColor>> {
 /// The active drawing tool's choices, in a strip above the tool bar: the figure for the Shape
 /// tool, and the colour for Shape, Pen, Marker and Text. With the Select tool the strip shows the
 /// colour of the selected drawings and text, to change it.
-priv fn draw_tool_options(h: Hud, mut c: gfx.Canvas, mut targets: Vec<HudHitTarget>) needs { sk.Lib } {
+priv fn draw_tool_options(h: Hud, mut c: gfx.Canvas, mut targets: Vec<HudHitTarget>) -> Option<SkRect> needs { sk.Lib } {
     let btn: f32 = 30.0
     let gap: f32 = 4.0
     let pad: f32 = 5.0
     let picked: Option<model.InkColor> = .Some(h.s.ink_color)
     if h.s.tool is .Select && h.s.active_artboard_id is .None {
-        let .Some(shared) = selected_ink(h.s) else { return }
+        let .Some(shared) = selected_ink(h.s) else { return .None }
         picked = shared
     } else if !(h.s.tool is .Pen | .Marker | .Shape | .Text) {
-        return
+        return .None
     }
     let theme: Theme = h.theme
     let shaping: bool = h.s.tool is .Shape
@@ -598,6 +674,7 @@ priv fn draw_tool_options(h: Hud, mut c: gfx.Canvas, mut targets: Vec<HudHitTarg
         targets.push(hit(ink_target(color), r))
         x += btn + gap
     }
+    .Some(panel)
 }
 
 // ---- bottom right
@@ -683,10 +760,11 @@ priv fn draw_pdf_menu(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<Hu
         }
     }
     let show_scope: bool = total > 1 && picked >= 1 && picked < total
-    let scope_h: f32 = if show_scope { 32.0 } else { 0.0 }
+    let scope_h: f32 = if show_scope { SCOPE_H + 10.0 } else { 0.0 }
+    let title_h: f32 = 26.0
     let row_h: f32 = 54.0
     let row_gap: f32 = 6.0
-    let height: f32 = pad * 2.0 + 22.0 + scope_h + row_h * 3.0 + row_gap * 2.0
+    let height: f32 = pad * 2.0 + title_h + scope_h + row_h * 3.0 + row_gap * 2.0
     let x0: f32 = std.f32.min(
         std.f32.max(l.export_pdf.r - w, HUD_MARGIN),
         std.f32.max(l.viewport.0 - HUD_MARGIN - w, HUD_MARGIN),
@@ -696,21 +774,13 @@ priv fn draw_pdf_menu(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<Hu
     draw_panel(mut c, theme, panel, 12.0)
     targets.push(hit(HUD_PDF_MENU, panel))
 
-    let border: gfx.Color = theme.hud_border
     let inner_w: f32 = w - pad * 2.0
     let x: f32 = x0 + pad
     let y: f32 = y0 + pad
-    let title_font: sk.Font = ui_font(ui, 12.0, .Medium)
-    put_text(mut c, mut ui, title_font, "Export PDF", x, y + 8.0, theme.text)
-    y += 22.0
+    put_text(mut c, mut ui, ui_font(ui, 12.5, .Bold), "Export PDF", x, y + 9.0, theme.text)
+    y += title_h
     if show_scope {
-        let half: f32 = (inner_w - 6.0) * 0.5
-        let all: SkRect = SkRect.xywh(x, y, half, 24.0)
-        let some: SkRect = SkRect.xywh(x + half + 6.0, y, half, 24.0)
-        draw_scope(h, mut c, mut ui, all, "All ($total)", !h.s.pdf_selected_only)
-        targets.push(hit(HUD_PDF_SCOPE_ALL, all))
-        draw_scope(h, mut c, mut ui, some, "Selected ($picked)", h.s.pdf_selected_only)
-        targets.push(hit(HUD_PDF_SCOPE_SELECTED, some))
+        draw_scope_switch(h, mut c, mut ui, SkRect.xywh(x, y, inner_w, SCOPE_H), total, picked, mut targets)
         y += scope_h
     }
 
@@ -726,27 +796,67 @@ priv fn draw_pdf_menu(h: Hud, mut c: gfx.Canvas, mut ui: Ui, mut targets: Vec<Hu
         "Larger when photos come as PNG or WebP.",
         "Keeps QR, line art, masks & smaller files.",
     ]
-    let desc_font: sk.Font = ui_font(ui, 10.5, .Regular)
-    let muted: gfx.Paint = gfx.Paint.fill(theme.text_muted)
     for i in 0..3u64 {
         let r: SkRect = SkRect.xywh(x, y, inner_w, row_h)
-        put_box(mut c, r, 8.0, border.fade(if i == 0 { 0.30 } else { 0.18 }), border)
-        draw_text(mut c, mut ui, title_font, titles[i], r.l + 10.0, r.t + 17.0, gfx.Paint.fill(theme.text))
-        let shown: str = ellipsize(mut ui, desc_font, firsts[i], inner_w - 20.0)
-        draw_text(mut c, mut ui, desc_font, shown, r.l + 10.0, r.t + 32.5, muted)
-        let shown: str = ellipsize(mut ui, desc_font, seconds[i], inner_w - 20.0)
-        draw_text(mut c, mut ui, desc_font, shown, r.l + 10.0, r.t + 45.5, muted)
+        draw_pdf_mode(h, mut c, mut ui, r, titles[i], firsts[i], seconds[i], is_at(h.s.hovered_hud, ids[i]))
         targets.push(hit(ids[i], r))
         y += row_h + row_gap
     }
 }
 
-/// One of the two choices of what to export.
-priv fn draw_scope(h: Hud, mut c: gfx.Canvas, mut ui: Ui, r: SkRect, label: view str, active: bool) needs { sk.Lib } {
-    let accent: gfx.Color = h.theme.accent
-    let border: gfx.Color = h.theme.hud_border
-    if active { put_box(mut c, r, 6.0, accent.fade(0.16), accent) } else { put_box(mut c, r, 6.0, border.fade(0.25), border) }
-    put_centered(mut c, mut ui, ui_font(ui, 11.0, .Medium), label, r.cx(), r.cy(), if active { accent } else { h.theme.text })
+priv const SCOPE_H: f32 = 32.0
+
+/// All artboards or only the selected ones, as the two halves of one recessed track.
+priv fn draw_scope_switch(h: Hud, mut c: gfx.Canvas, mut ui: Ui, track: SkRect, total: u64, picked: u64, mut targets: Vec<HudHitTarget>) needs { sk.Lib } {
+    put_box(mut c, track, 9.0, scope_track(h.theme), h.theme.hud_border)
+    let middle: f32 = track.l + track.width() * 0.5
+    let all: SkRect = SkRect { r: middle, ..track }
+    let some: SkRect = SkRect { l: middle, ..track }
+    draw_scope(h, mut c, mut ui, all, "All ($total)", !h.s.pdf_selected_only, HUD_PDF_SCOPE_ALL)
+    targets.push(hit(HUD_PDF_SCOPE_ALL, all))
+    draw_scope(h, mut c, mut ui, some, "Selected ($picked)", h.s.pdf_selected_only, HUD_PDF_SCOPE_SELECTED)
+    targets.push(hit(HUD_PDF_SCOPE_SELECTED, some))
+}
+
+priv fn scope_track(theme: Theme) -> gfx.Color { if theme.is_dark() { black(0.30) } else { theme.text.fade(0.06) } }
+
+priv fn scope_ink(theme: Theme, active: bool) -> gfx.Color { if active { PURE_WHITE } else { theme.text } }
+
+/// One half of the scope switch: a solid accent thumb when chosen, a faint tint under the pointer.
+priv fn draw_scope(h: Hud, mut c: gfx.Canvas, mut ui: Ui, half: SkRect, label: view str, active: bool, id: str) needs { sk.Lib } {
+    let theme: Theme = h.theme
+    let thumb: SkRect = half.inset(3.0, 3.0)
+    if active {
+        let shade: gfx.Color = black(if theme.is_dark() { 0.45 } else { 0.18 })
+        put_rrect(mut c, thumb.down(1.0), 6.0, gfx.Paint { blur: 2.0, ..gfx.Paint.fill(shade) })
+        put_box(mut c, thumb, 6.0, theme.accent, theme.selection)
+    } else if is_at(h.s.hovered_hud, id) {
+        put_rrect(mut c, thumb, 6.0, gfx.Paint.fill(theme.text.fade(0.08)))
+    }
+    let font: sk.Font = ui_font(ui, 11.5, .Medium)
+    let shown: str = ellipsize(mut ui, font, label, thumb.width() - 12.0)
+    put_centered(mut c, mut ui, font, shown, thumb.cx(), thumb.cy(), scope_ink(theme, active))
+}
+
+/// The fill and the border of an export mode row.
+priv fn pdf_mode_colors(theme: Theme, hovered: bool) -> (gfx.Color, gfx.Color) {
+    let dark: bool = theme.is_dark()
+    if hovered { return (theme.selection.fade(if dark { 0.14 } else { 0.07 }), theme.selection) }
+    (theme.text_muted.fade(if dark { 0.08 } else { 0.05 }), theme.hud_border)
+}
+
+/// One way to export: its name, and two lines on what it does to photos.
+priv fn draw_pdf_mode(h: Hud, mut c: gfx.Canvas, mut ui: Ui, r: SkRect, title: view str, first: view str, second: view str, hovered: bool) needs { sk.Lib } {
+    let theme: Theme = h.theme
+    let (fill, edge) = pdf_mode_colors(theme, hovered)
+    put_box(mut c, r, 8.0, fill, edge)
+    draw_text(mut c, mut ui, ui_font(ui, 12.0, .Medium), title, r.l + 10.0, r.t + 17.0, gfx.Paint.fill(theme.text))
+    let desc_font: sk.Font = ui_font(ui, 10.5, .Regular)
+    let muted: gfx.Paint = gfx.Paint.fill(theme.text_muted)
+    let shown: str = ellipsize(mut ui, desc_font, first, r.width() - 20.0)
+    draw_text(mut c, mut ui, desc_font, shown, r.l + 10.0, r.t + 32.5, muted)
+    let shown: str = ellipsize(mut ui, desc_font, second, r.width() - 20.0)
+    draw_text(mut c, mut ui, desc_font, shown, r.l + 10.0, r.t + 45.5, muted)
 }
 
 // ---- inspector
@@ -776,7 +886,7 @@ priv fn draw_inspector(h: Hud, mut c: gfx.Canvas, mut ui: Ui, element: model.Ele
     draw_text(mut c, mut ui, mono, shown, x, y + 11.0, gfx.Paint.fill(muted))
     y += 18.0
     let shown: str = ellipsize(mut ui, mono, element_location(h.s, element), inner_w)
-    draw_text(mut c, mut ui, mono, shown, x, y + 11.0, gfx.Paint.fill(theme.accent))
+    draw_text(mut c, mut ui, mono, shown, x, y + 11.0, gfx.Paint.fill(theme.accent_text))
     y += 22.0
     draw_divider(h, mut c, x, y, inner_w)
     y += 10.0
@@ -867,139 +977,4 @@ priv fn element_location(s: SceneState, element: model.ElementHit) -> str {
 
 priv fn draw_divider(h: Hud, mut c: gfx.Canvas, x: f32, y: f32, w: f32) needs { sk.Lib } {
     c.draw_line(x, y, x + w, y, gfx.Paint.stroke(h.theme.hud_border, 1.0))
-}
-
-// ---- icons, 16 px, centred
-
-/// A figure's outline fitted into `r`, for its button in the Shape tool's options.
-priv fn draw_figure_icon(mut c: gfx.Canvas, figure: model.Figure, r: SkRect, color: gfx.Color) needs { sk.Lib } {
-    let paint: gfx.Paint = round_stroke(color, 1.6)
-    if !(figure is .Line | .Arrow) {
-        c.draw_path(shape_path(figure, r), paint)
-        return
-    }
-    c.draw_line(r.l, r.b, r.r, r.t, paint)
-    if figure is .Arrow { c.draw_path(poly([r.r - 6.5, r.t + 0.5, r.r, r.t, r.r - 0.5, r.t + 6.5], false), paint) }
-}
-
-priv fn draw_tool_icon(mut c: gfx.Canvas, tool: ActiveTool, cx: f32, cy: f32, color: gfx.Color) needs { sk.Lib } {
-    let line: gfx.Paint = round_stroke(color, 1.6)
-    match tool {
-        .Select => {
-            let x: f32 = cx - 4.5
-            let y: f32 = cy - 7.5
-            let arrow: gfx.Path = poly(
-                [
-                    x,
-                    y,
-                    x,
-                    y + 13.5,
-                    x + 3.5,
-                    y + 10.2,
-                    x + 6.0,
-                    y + 15.2,
-                    x + 8.2,
-                    y + 14.2,
-                    x + 5.8,
-                    y + 9.4,
-                    x + 10.2,
-                    y + 9.4,
-                ],
-                true,
-            )
-            c.draw_path(arrow, gfx.Paint.fill(color))
-        }
-        .Hand => {
-            let tall: [f32; 4] = [5.0, 7.0, 6.5, 5.0]
-            for i in 0..4u64 {
-                let x: f32 = cx - 4.5 + i.to_f32() * 3.0
-                c.draw_line(x, cy, x, cy - tall[i], line)
-            }
-            put_rrect(mut c, SkRect.xywh(cx - 6.0, cy - 1.0, 11.0, 8.0), 4.0, line)
-            c.draw_line(cx - 6.0, cy + 1.0, cx - 8.0, cy - 2.5, line)
-        }
-        .Area => {
-            put_rrect(mut c, SkRect.xywh(cx - 7.0, cy - 6.0, 14.0, 12.0), 3.0, dashed(round_stroke(color, 1.5), 2.5, 2.0))
-            put_rect(mut c, SkRect.xywh(cx - 7.0, cy - 8.5, 6.0, 2.5), gfx.Paint.fill(color))
-        }
-        .Note => {
-            put_rrect(mut c, SkRect.xywh(cx - 7.0, cy - 7.0, 14.0, 14.0), 3.0, line)
-            c.draw_line(cx - 3.5, cy - 2.0, cx + 3.5, cy - 2.0, line)
-            c.draw_line(cx - 3.5, cy + 2.0, cx + 1.5, cy + 2.0, line)
-        }
-        .Text => {
-            // A capital T with serifs on its bar.
-            c.draw_line(cx - 6.0, cy - 6.5, cx + 6.0, cy - 6.5, line)
-            c.draw_line(cx - 6.0, cy - 6.5, cx - 6.0, cy - 4.0, line)
-            c.draw_line(cx + 6.0, cy - 6.5, cx + 6.0, cy - 4.0, line)
-            c.draw_line(cx, cy - 6.5, cx, cy + 6.5, line)
-            c.draw_line(cx - 2.5, cy + 6.5, cx + 2.5, cy + 6.5, line)
-        }
-        .Idea => {
-            let paper: gfx.Path = poly(
-                [cx - 7.0, cy - 7.0, cx + 7.0, cy - 7.0, cx + 7.0, cy + 3.0, cx + 3.0, cy + 7.0, cx - 7.0, cy + 7.0],
-                true,
-            )
-            c.draw_path(paper, gfx.Paint.fill(color.fade(0.25)))
-            c.draw_path(paper, line)
-            c.draw_line(cx + 3.0, cy + 7.0, cx + 3.0, cy + 3.0, line)
-            c.draw_line(cx + 3.0, cy + 3.0, cx + 7.0, cy + 3.0, line)
-        }
-        .Connect => {
-            c.draw_circle(cx - 5.0, cy + 4.0, 2.5, line)
-            c.draw_line(cx - 3.0, cy + 2.0, cx + 6.0, cy - 6.0, line)
-            c.draw_line(cx + 6.0, cy - 6.0, cx + 1.5, cy - 5.5, line)
-            c.draw_line(cx + 6.0, cy - 6.0, cx + 5.5, cy - 1.5, line)
-        }
-        .Pen => {
-            c.draw_line(cx - 5.0, cy + 5.0, cx + 5.0, cy - 5.0, round_stroke(color, 2.2))
-            c.draw_path(poly([cx - 7.0, cy + 7.0, cx - 6.0, cy + 3.5, cx - 3.5, cy + 6.0], true), gfx.Paint.fill(color))
-        }
-        .Marker => {
-            c.draw_line(cx - 5.0, cy + 4.0, cx + 5.0, cy - 4.0, round_stroke(color.fade(0.55), 5.5))
-            c.draw_line(cx - 7.0, cy + 7.0, cx - 3.0, cy + 7.0, line)
-        }
-        .Eraser => {
-            // A slanted block with a band across it, on a line it has rubbed clean.
-            c.draw_path(poly([cx - 7.0, cy + 1.0, cx + 0.5, cy - 6.5, cx + 6.5, cy - 0.5, cx - 1.0, cy + 7.0], true), line)
-            c.draw_line(cx - 3.5, cy - 2.5, cx + 2.5, cy + 3.5, line)
-            c.draw_line(cx + 2.0, cy + 7.0, cx + 7.0, cy + 7.0, line)
-        }
-        .Shape => {
-            c.draw_circle(cx - 2.0, cy - 2.0, 5.0, line)
-            put_rect(mut c, SkRect.xywh(cx - 0.5, cy - 0.5, 8.0, 8.0), line)
-        }
-    }
-}
-
-priv fn draw_moon(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
-    let cut: gfx.Path = gfx.Path.new()
-    cut.add_oval(x - 1.5, y - 7.5, 10.0, 10.0)
-    let disc: gfx.Path = gfx.Path.new()
-    disc.add_oval(x - 6.0, y - 6.0, 12.0, 12.0)
-    c.save()
-    c.clip_out_path(cut)
-    c.draw_path(disc, gfx.Paint.fill(color))
-    c.restore()
-}
-
-priv fn draw_sun(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
-    c.draw_circle(x, y, 3.2, gfx.Paint.fill(color))
-    for k in 0..8u64 {
-        let turn: f32 = k.to_f32() * (std.f32.PI / 4.0)
-        let dx: f32 = turn.cos()
-        let dy: f32 = turn.sin()
-        c.draw_line(x + dx * 5.2, y + dy * 5.2, x + dx * 7.0, y + dy * 7.0, round_stroke(color, 1.4))
-    }
-}
-
-priv fn draw_doc_icon(mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Color) needs { sk.Lib } {
-    let line: gfx.Paint = round_stroke(color, 1.4)
-    let page: gfx.Path = poly(
-        [x - 4.5, y - 6.5, x + 1.5, y - 6.5, x + 4.5, y - 3.5, x + 4.5, y + 6.5, x - 4.5, y + 6.5],
-        true,
-    )
-    c.draw_path(page, line)
-    c.draw_line(x - 2.0, y + 0.5, x + 2.0, y + 0.5, line)
-    c.draw_line(x - 2.0, y + 3.5, x + 2.0, y + 3.5, line)
 }

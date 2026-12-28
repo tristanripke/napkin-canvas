@@ -59,6 +59,8 @@ pub fn BoardView.on_event(mut v: BoardView, mut ui: render.Ui, event: mac.Event)
         .PointerMoved { x, y } => v.on_pointer_moved(mut ui, model.Point.new(x, y))
         .PointerLeft { .. } => {
             v.it.hovered_element = .None
+            v.it.hovered_port = false
+            v.hovered_hud = .None
             v.cursor_shown = .None
             mac.request_redraw()
         }
@@ -129,6 +131,13 @@ fn BoardView.on_pointer_moved(mut v: BoardView, mut ui: render.Ui, at: model.Poi
     if v.hud_press { return }
     if v.is_on_card_menu(at) { return v.update_cursor() }
     if v.modifiers.alt && v.it.starts_moving_cards(at) && !v.drag_off_copies() { return }
+    let prev_hud = v.hovered_hud.clone()
+    let prev_port = v.it.hovered_port
+    v.hovered_hud = if v.it.drag.is_none() {
+        if render.hud_hit_test(v.targets, at) is .Some(target) { .Some(target.id.clone()) } else { .None }
+    } else {
+        .None
+    }
     let before = v.before()
     let camera = v.it.camera
     let hovered = v.it.hovered_card.clone()
@@ -140,7 +149,7 @@ fn BoardView.on_pointer_moved(mut v: BoardView, mut ui: render.Ui, at: model.Poi
     // Nothing is hit-tested while the camera moves, so that gestures stay smooth.
     if v.is_fast_camera(mac.now_ns()) { cmds.retain { cmd => !(cmd is .InspectArtboardHover { .. }) } }
     if !cmds.is_empty() { return v.execute(mut ui, cmds, before) }
-    if moved || dragging || v.it.drag.is_some() || v.it.hovered_card != hovered { mac.request_redraw() }
+    if moved || dragging || v.it.drag.is_some() || v.it.hovered_card != hovered || v.it.hovered_port != prev_port || v.hovered_hud != prev_hud { mac.request_redraw() }
     v.update_cursor()
 }
 
@@ -339,6 +348,11 @@ fn BoardView.on_key(mut v: BoardView, mut ui: render.Ui, event: mac.KeyEvent) ne
 }
 
 fn BoardView.on_shortcut(mut v: BoardView, mut ui: render.Ui, key: str, primary: bool, shift: bool, alt: bool) needs { AppServices } {
+    if primary && shift && !alt && key == "f" {
+        v.show_fps = !v.show_fps
+        v.show_toast(if v.show_fps { "FPS counter shown" } else { "FPS counter hidden" })
+        return
+    }
     let copies = v.it.is_dragging_copies()
     // Until they are let go, copies can only be given up.
     if copies && key != "Escape" { return }

@@ -14,10 +14,16 @@ const DEFAULT_PORT: u16 = 4318
 /// Whether `exe` is the program inside a macOS app (`Name.app/Contents/MacOS/napkin`).
 fn in_app_bundle(exe: str) -> bool { app.bundle_of(exe).is_some() }
 
-/// The command line. Finder and the Dock start the app without arguments, and that means the home
-/// screen; typed in a terminal, a bare `napkin` prints the help.
+/// The command line. Finder, the Dock and Explorer start the app without arguments, and that means
+/// the home screen; typed in a terminal, a bare `napkin` prints the help.
 fn command_line(args: Vec<str>, exe: str) -> Vec<str> {
-    if args.is_empty() && in_app_bundle(exe) { ["open"] } else { args.clone() }
+    command_line_for(args, exe, false, false)
+}
+
+fn command_line_for(args: Vec<str>, exe: str, standalone: bool, first_is_dir: bool) -> Vec<str> {
+    if args.is_empty() && (in_app_bundle(exe) || standalone) { return ["open"] }
+    if standalone && args.len() == 1 && first_is_dir && !args[0].starts_with("-") { return ["open", args[0].clone()] }
+    args.clone()
 }
 
 /// Whether the request draws pages, and so needs the list of the system's fonts. `serve` reads it itself:
@@ -71,8 +77,10 @@ pub fn main() -> u8 {
             if !std.bytes.is_valid_utf8(raw.view_of()) { broken.push(shown.clone()) }
             args.push(shown)
         }
+        let standalone = mac.prepare_stdio(!args.is_empty())
         let exe = (try std.sys.Process.self_path()).ok() ?? ""
-        let wanted = try { parse_args(command_line(args, exe), broken)? } catch { stop => return finish(stop) }
+        let first_is_dir = standalone && args.len() == 1 && is_a(args[0], .Dir)
+        let wanted = try { parse_args(command_line_for(args, exe, standalone, first_is_dir), broken)? } catch { stop => return finish(stop) }
         if wanted is .Serve(_) { sk.start_sparing() }
         let done = false
         if draws(wanted) {

@@ -119,6 +119,7 @@ fn mode_of(path: str) -> u32 needs { std.sys.Fs } fails { Trouble } {
 }
 
 fn set_mode(path: str, mode: u32) needs { std.sys.Process } fails { Trouble } {
+    if std.os.target() is .Windows { return }
     let cmd = std.sys.command("/bin/chmod")
     cmd.args.push(if mode == 0 { "000" } else if mode == 0o600 { "600" } else { "644" })
     cmd.args.push(path.clone())

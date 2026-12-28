@@ -1,14 +1,35 @@
 /// Paths compared a whole component at a time, the way Rust's `Path` does it.
 namespace model
 
-/// `/` first for an absolute path, then each name; repeated and trailing separators and every
-/// `.` but a leading one say nothing.
+priv fn is_ascii_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+priv fn is_drive_prefix(s: str) -> bool { s.len() == 2 && is_ascii_letter(s.byte(0)) && s.byte(1) == ':' }
+
+/// Converts `\` to `/` and strips a Windows `\\?\` extended-length prefix.
+priv fn slash_path(path: str) -> str {
+    let s: str = path.replace("\\", "/")
+    if s.starts_with("//?/UNC/") { return "//${s[8..]}" }
+    if s.starts_with("//?/") && s.len() >= 6 && is_ascii_letter(s.byte(4)) && s.byte(5) == ':' {
+        return s[4..].clone()
+    }
+    s
+}
+
+/// `/` first for an absolute POSIX path, or `X:` for a Windows drive path, then each name;
+/// repeated and trailing separators and every `.` but a leading one say nothing.
 priv fn parts(path: str) -> Vec<str> {
+    let clean: str = slash_path(path)
     let out: Vec<str> = []
-    if path.starts_with("/") { out.push("/") }
+    if clean.starts_with("/") { out.push("/") }
     let at: u64 = 0
-    for piece in path.split("/") {
-        if piece.len() > 0 && (piece != "." || (at == 0 && !path.starts_with("/"))) { out.push(piece.clone()) }
+    for piece in clean.split("/") {
+        if piece.len() > 0 && (piece != "." || (at == 0 && !clean.starts_with("/"))) {
+            if at == 0 && is_drive_prefix(piece) {
+                out.push(std.text.ascii_upper_str(piece.clone()))
+            } else {
+                out.push(piece.clone())
+            }
+        }
         at += 1
     }
     out
@@ -53,7 +74,7 @@ priv fn file_name_of(path: str) -> Option<str> {
     let all: Vec<str> = parts(path)
     if all.len() == 0 { return .None }
     let last: str = all[all.len() - 1].clone()
-    if last == "/" || last == ".." || last == "." { .None } else { .Some(last) }
+    if last == "/" || last == ".." || last == "." || (all.len() == 1 && is_drive_prefix(last)) { .None } else { .Some(last) }
 }
 
 /// The file name without its last extension, or the whole path when it names no file.
@@ -72,11 +93,12 @@ priv fn file_stem(path: str) -> str {
 /// The folder `path` is in; `.None` when it has none to name.
 priv fn parent_of(path: str) -> Option<str> {
     let all: Vec<str> = parts(path)
-    if all.len() == 0 || (all.len() == 1 && all[0] == "/") { return .None }
+    if all.len() == 0 || (all.len() == 1 && (all[0] == "/" || is_drive_prefix(all[0]))) { return .None }
     let out: str = ""
     for i in 0..all.len() - 1 {
         if i > 0 && out != "/" { out.push("/") }
         out.push(all[i])
     }
+    if all.len() == 2 && is_drive_prefix(all[0]) { out.push("/") }
     .Some(out)
 }

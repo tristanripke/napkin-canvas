@@ -39,6 +39,9 @@ test "modes and palettes" {
             assert contrast(theme.text, bg) >= 7.0
             assert contrast(theme.text_muted, bg) >= 4.5
         }
+        assert contrast(theme.accent_text, gfx.Color { a: 1.0, ..theme.hud_bg }) >= 4.5
+        assert contrast(theme.accent_text, theme.surface) >= 4.5
+        assert contrast(PURE_WHITE, theme.accent) >= 4.5
         assert theme.selection_fill.a < 0.5
         assert theme.area_bg.a < 0.125
     }

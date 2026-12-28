@@ -15,7 +15,7 @@ Start a server first: the app (`napkin open DIR`), or `napkin serve DIR` without
 napkin mcp
 ```
 
-**The short way.** On the app's home screen, **Copy for any agent** copies a message with this command. Paste it into the agent's chat, and the agent adds the server to its own settings. Or say it yourself: "add a local MCP server named napkin with the command `napkin mcp`".
+**The short way.** On the app's home screen, **Copy agent instructions** copies a message with this command. Paste it into the agent's chat, and the agent adds the server to its own settings. Or say it yourself: "add a local MCP server named napkin with the command `napkin mcp`".
 
 **Claude Code**
 
@@ -74,7 +74,7 @@ env = { NAPKIN_URL = "http://127.0.0.1:4318" }
 
 Good to know:
 
-- If the client does not find `napkin` on its `PATH`, write the full path to the program: `/Applications/Napkin Canvas.app/Contents/MacOS/napkin`, or what `which napkin` prints.
+- If the client does not find `napkin` on its `PATH`, write the full path to the program: `/Applications/Napkin Canvas.app/Contents/MacOS/napkin` on macOS, `%LOCALAPPDATA%\Programs\Napkin Canvas\cli\napkin.com` on Windows, or what `which napkin` / `where.exe napkin` prints.
 - Without `--agent` the name on the board comes from the client (`claude-code` becomes `Claude`, `opencode` becomes `Opencode`). Give a name when two sessions of the same agent share a board. A name has 1 to 24 characters from `A–Z a–z 0–9 _ . -` and starts with a letter or digit.
 - With several boards open as [tabs](BOARD.md#tabs), an agent stays on the one that was in front at its first call. `board_use` takes it to another. To start on a certain board, use the address from the menu of its tab as `NAPKIN_URL`: `http://127.0.0.1:4318/?board=ID`.
 - `NAPKIN_PROJECT` sets the project of the board that is used when a call names none.

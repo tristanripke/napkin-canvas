@@ -60,6 +60,7 @@ pub struct Found { path: str, file: ot.File, fonts: Vec<(u32, ot.About)> }
 /// The folders everybody's fonts are in, those that win over others of the same name first.
 pub fn common_dirs() -> Vec<str> {
     if std.os.target() is .MacOs { return ["/System/Library/Fonts", "/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved", "/Library/Fonts", "/Network/Library/Fonts"] }
+    if std.os.target() is .Windows { return ["C:/Windows/Fonts"] }
     ["/usr/share/fonts", "/usr/local/share/fonts"]
 }
 /// The list of the fonts in some files, which stay mapped. Of two fonts of one PostScript name the first
@@ -240,6 +241,22 @@ pub fn System.styles(s: System, family: str) -> Vec<u32> {
 /// same widths. It asks for `sans-serif` as Arial and for `serif` as Times New Roman, and leaves the rest to fontconfig, whose
 /// order this is; `ui-serif` and its like mean nothing to it there.
 priv fn stand_ins(key: str) -> str {
+    if std.os.target() is .Windows {
+        return match key {
+            "sans-serif" => "arial|segoe ui|liberation sans|noto sans"
+            "serif" => "times new roman|georgia|liberation serif|noto serif"
+            "monospace" => "consolas|courier new|cascadia mono|liberation mono"
+            "system-ui" => "segoe ui|arial"
+            "cursive" => "comic sans ms"
+            "fantasy" => "impact"
+            "math" => "cambria math"
+            "emoji" => "segoe ui emoji|noto color emoji"
+            "arial" | "helvetica" | "helvetica neue" => "arial|liberation sans|segoe ui"
+            "times" => "times new roman"
+            "courier" => "courier new|consolas"
+            _ => "|"
+        }
+    }
     match key {
         "sans-serif" => "liberation sans|arimo|noto sans|dejavu sans|nimbus sans|freesans"
         "serif" => "liberation serif|tinos|noto serif|dejavu serif|nimbus roman|freeserif"

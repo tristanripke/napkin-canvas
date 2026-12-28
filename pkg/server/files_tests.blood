@@ -73,7 +73,7 @@ fn play_files(h: Harness) needs { PlayServices } fails { Trouble } {
     // Writing again makes the file anew; only a patch keeps its mode.
     set_mode("${h.workspace}/styles/extra.css", 0o600)?
     h.ok("file.write", "Fable", "{'path':'styles/extra.css','content':'p {}'}")?
-    assert mode_of("${h.workspace}/styles/extra.css")? == 0o644
+    if !(std.os.target() is .Windows) { assert mode_of("${h.workspace}/styles/extra.css")? == 0o644 }
 
     // Bytes, in base64.
     let png = h.ok("file.write", "Fable", "{'path':'assets/pixel.png','content':'$PIXEL_PNG','encoding':'base64'}")?

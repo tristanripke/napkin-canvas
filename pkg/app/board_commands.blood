@@ -305,12 +305,38 @@ fn BoardView.export_pdf(mut v: BoardView, compression: pdf.PdfCompression) needs
         .Share => "-share"
     }
     let name = "${if ids.len() == 1 { "slide-export" } else { EXPORT_NAME }}$suffix.pdf"
-    let path = std.path.join(v.folder, name)
+    let automated = (std.sys.Env.var("NAPKIN_QA_SOCK") ?? "") != ""
+    if !automated {
+        if mac.save_file("Export PDF", v.folder, name) is .Some(token) {
+            v.pending_pdf = .Some(PendingPdfExport { token, ids, compression })
+            return
+        }
+    }
+    // Headless tests and QA automation have no interactive user to dismiss a native Save As modal.
+    if automated || mac.window_id() == 0 {
+        v.write_pdf(ids, compression, std.path.join(v.folder, name))
+    } else {
+        v.show_toast("A save dialog is already open")
+    }
+}
+
+/// Finishes a pending PDF export once the Save As dialog closes. Returns true if `token` was ours.
+fn BoardView.on_pdf_dialog(mut v: BoardView, token: u64, path: Option<str>) -> bool needs { AppServices } {
+    let .Some(pending) = v.pending_pdf.clone() else { return false }
+    if pending.token != token { return false }
+    v.pending_pdf = .None
+    let .Some(chosen) = path else { return true }
+    let target = if chosen.ends_with(".pdf") || chosen.ends_with(".PDF") { chosen } else { "$chosen.pdf" }
+    v.write_pdf(pending.ids, pending.compression, target)
+    true
+}
+
+priv fn BoardView.write_pdf(mut v: BoardView, ids: Vec<str>, compression: pdf.PdfCompression, path: str) needs { AppServices } {
     v.sync_manager()
     let pages = v.manager.export_deck_pdf(v.board, ids, path, compression) catch { why => return v.show_toast("PDF export failed: $why") }
     let bytes: u64 = 0
     if (try std.sys.Fs.stat(path)) is .Ok(info) { bytes = info.len }
-    v.show_toast("Exported $pages ${if pages == 1 { "page" } else { "pages" }} (${compression.label()}, ${byte_size(bytes)}) → $name")
+    v.show_toast("Exported $pages ${if pages == 1 { "page" } else { "pages" }} (${compression.label()}, ${byte_size(bytes)}) → $path")
 }
 
 priv fn byte_size(bytes: u64) -> str {

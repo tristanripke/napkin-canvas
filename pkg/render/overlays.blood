@@ -173,12 +173,32 @@ priv fn draw_port(o: Overlays, mut c: gfx.Canvas, x: f32, y: f32, color: gfx.Col
     c.draw_circle(x, y, 1.8, gfx.Paint.fill(PURE_WHITE))
 }
 
+/// The outline of a card as it is drawn, `gap` screen px outside its edge.
+priv fn draw_card_outline(o: Overlays, mut c: gfx.Canvas, card: model.Card, gap: f32, color: gfx.Color) needs { sk.Lib } {
+    let z: f32 = o.cam.z.to_f32()
+    let sr: SkRect = on_screen_rect(o, card.rect()).outset(gap, gap)
+    put_rrect(mut c, sr, fit_radius(sr, card_corner(card, z) * z + gap), gfx.Paint.stroke(color, 1.5))
+}
+
+/// The grip to drag a connection out of a selected card: a stem from its right edge to a ring
+/// with a plus, filled while the pointer is on it.
+priv fn draw_connect_port(o: Overlays, mut c: gfx.Canvas, edge: f32, p: Pt, hot: bool) needs { sk.Lib } {
+    let selection: gfx.Color = o.theme.selection
+    let radius: f32 = if hot { PORT_RADIUS + 1.5 } else { PORT_RADIUS }
+    c.draw_line(edge + 1.0, p.y, p.x - radius, p.y, gfx.Paint.stroke(selection.fade(0.5), 1.5))
+    c.draw_circle(p.x, p.y, radius, gfx.Paint.fill(if hot { selection } else { o.theme.hud_bg }))
+    c.draw_circle(p.x, p.y, radius, gfx.Paint.stroke(selection, 1.5))
+    let arm: f32 = radius * 0.45
+    let plus: gfx.Paint = round_stroke(if hot { PURE_WHITE } else { selection }, 1.5)
+    c.draw_line(p.x - arm, p.y, p.x + arm, p.y, plus)
+    c.draw_line(p.x, p.y - arm, p.x, p.y + arm, plus)
+}
+
 priv fn draw_card_hover(o: Overlays, mut c: gfx.Canvas) needs { sk.Lib } {
     let .Some(id) = o.s.hovered_card else { return }
     if o.s.is_selected(id) || is_at(o.s.active_artboard_id, id) { return }
     let .Some(card) = o.s.board.card(id) else { return }
-    let sr: SkRect = on_screen_rect(o, card.rect()).outset(1.0, 1.0)
-    put_rrect(mut c, sr, card_radius(card), gfx.Paint.stroke(o.theme.hover, 1.5))
+    draw_card_outline(o, mut c, card, 1.0, o.theme.hover)
 }
 
 priv fn draw_card_selection(o: Overlays, mut c: gfx.Canvas) needs { sk.Lib } {
@@ -188,10 +208,13 @@ priv fn draw_card_selection(o: Overlays, mut c: gfx.Canvas) needs { sk.Lib } {
         if is_at(o.s.active_artboard_id, id) { continue }
         let .Some(card) = o.s.board.card(id) else { continue }
         rects.push(card.rect())
-        let sr: SkRect = on_screen_rect(o, card.rect())
-        if is_near_view(o, sr, 24.0) { put_rrect(mut c, sr.outset(1.0, 1.0), card_radius(card), gfx.Paint.stroke(selection, 1.5)) }
     }
     if rects.len() > 1 {
+        for id in o.s.selected_cards {
+            if is_at(o.s.active_artboard_id, id) { continue }
+            let .Some(card) = o.s.board.card(id) else { continue }
+            if is_near_view(o, on_screen_rect(o, card.rect()), 24.0) { draw_card_outline(o, mut c, card, 1.0, selection) }
+        }
         // Group bounds around a multi-selection.
         if model.bounds(rects) is .Some(all) {
             let sr: SkRect = on_screen_rect(o, all).outset(6.0, 6.0)
@@ -202,13 +225,14 @@ priv fn draw_card_selection(o: Overlays, mut c: gfx.Canvas) needs { sk.Lib } {
     for id in o.s.selected_cards {
         if is_at(o.s.active_artboard_id, id) { continue }
         let .Some(card) = o.s.board.card(id) else { continue }
-        let sr: model.Rect = world_to_screen_rect(o.cam, card.rect())
-        if sr.w >= 24.0 && sr.h >= 16.0 {
+        let sr: SkRect = on_screen_rect(o, card.rect())
+        if is_near_view(o, sr, 24.0) { put_rect(mut c, sr, gfx.Paint.stroke(selection, 1.5)) }
+        if sr.width() >= 24.0 && sr.height() >= 16.0 {
             for h in card_resize_handles(card.rect(), o.cam) { draw_handle(mut c, SkRect.of(h.1), selection) }
         }
         if !(card.kind is .Ink | .Area) {
             let p: Pt = Pt.of(card_connect_port(card.rect(), o.cam))
-            draw_port(o, mut c, p.x, p.y, selection)
+            draw_connect_port(o, mut c, sr.r, p, o.s.hovered_port)
         }
     }
 }
@@ -463,17 +487,6 @@ priv fn draw_agent_cursors(o: Overlays, mut c: gfx.Canvas, mut ui: Ui) needs { s
 }
 
 // ---- helpers
-
-/// Screen corner radius matching how each card kind is drawn.
-priv fn card_radius(card: model.Card) -> f32 {
-    match card.kind {
-        .Note => 10.0,
-        .Area => 14.0,
-        .Image => 8.0,
-        .Idea => 4.0,
-        _ => 2.0,
-    }
-}
 
 /// Horizontal alignment of text inside the inline editor.
 @derive(Copy, Eq, Show)

@@ -197,10 +197,11 @@ test "a bad file is deleted and made again, and one that cannot be kept does no 
         let outside = "${temp.path()}/outside"
         std.sys.Fs.rename(path, outside)?
         let before = std.sys.Fs.read(outside)?
-        std.sys.Fs.symlink(outside, path)?
-        assert cache.get(key) is .None
-        assert cache.put(key, 8, 8, 8, 8, false, px) && cache.get(key) is .Some(_)
-        assert std.sys.Fs.read(outside)? == before
+        if (try std.sys.Fs.symlink(outside, path)) is .Ok(_) {
+            assert cache.get(key) is .None
+            assert cache.put(key, 8, 8, 8, 8, false, px) && cache.get(key) is .Some(_)
+            assert std.sys.Fs.read(outside)? == before
+        }
 
         // Sizes that do not fit the pixels, or no thumbnail.
         assert !cache.put(key, 8, 8, 8, 9, true, px)

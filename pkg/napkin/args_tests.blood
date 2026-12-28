@@ -49,6 +49,10 @@ test "the app starts on the home screen and a bare command prints help" {
     assert command_line([], plain).is_empty()
     // The same program run by an agent or a terminal does what it is told.
     assert command_line(["mcp", "--agent", "Claude"], bundled) == ["mcp", "--agent", "Claude"]
+    // Windows Explorer double-click (standalone, no terminal) opens the home screen, or a dropped folder.
+    assert command_line_for([], "C:/Program Files/Napkin Canvas/Napkin Canvas.exe", true, false) == ["open"]
+    assert command_line_for(["C:/boards/deck"], "C:/Program Files/Napkin Canvas/Napkin Canvas.exe", true, true) == ["open", "C:/boards/deck"]
+    assert command_line_for(["--version"], "C:/Program Files/Napkin Canvas/Napkin Canvas.exe", true, false) == ["--version"]
 }
 
 test "boards flags" {

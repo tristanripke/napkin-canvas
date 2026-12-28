@@ -35,6 +35,18 @@ priv const STRIP_FREE: f32 = 64.0
 /// The fade where tabs are scrolled out of view, and that of a name under the close button.
 priv const FADE_W: f32 = 18.0
 priv const NAME_FADE_W: f32 = 14.0
+/// Tabs attached to the board begin this far below the top of the window, clear of the edge that resizes it.
+priv const ATTACHED_TOP: f32 = 8.0
+priv const ATTACHED_RADIUS: f32 = 8.0
+/// How far the scoops at the lower corners of a filled attached tab reach out over the row.
+priv const FOOT: f32 = 8.0
+/// How much of the way from the row to the board the fill of an attached tab under the pointer goes.
+priv const ATTACHED_HOVER: f32 = 0.65
+/// Fainter than the edge of the front tab.
+priv const ATTACHED_HOVER_EDGE: f32 = 0.045
+/// The fill of the attached new-tab button under the pointer stands this far inside its target, clear of the board.
+priv const ATTACHED_PLUS_INSET: f32 = 2.0
+priv const QUARTER_CIRCLE: f32 = 0.70710677
 
 pub struct TabLabel {
     pub name: str
@@ -51,24 +63,31 @@ pub struct TabRow {
     pub area: model.Rect = model.Rect.new(0.0, 0.0, 0.0, 0.0)
     pub plus: model.Rect = model.Rect.new(0.0, 0.0, 0.0, 0.0)
     pub max_scroll: f64 = 0.0
+    /// The tabs reach down to the board, and the one in front merges into it. Otherwise they float in the
+    /// middle of the strip.
+    pub attached: bool = false
 }
 
 priv fn tab_font(ui: Ui) -> sk.Font needs { sk.Lib } { ui_font(ui, 12.5, .Medium) }
 
-/// `left` is where the window buttons end. Tabs are as wide as their names while there is room; then
-/// the widest give way first, down to `TAB_TIGHT_W`, and past that the row scrolls.
-pub fn TabRow.new(mut ui: Ui, size: (f32, f32), left: f32, labels: [TabLabel]) -> TabRow needs { sk.Lib } {
-    let (width, height) = size
-    let top: f32 = ((height - TAB_H) / 2.0).round()
+/// `left` is where the left window buttons end and `right` is where the right window buttons begin
+/// (`size.0` when there are none). Tabs are as wide as their names while there is room; then the
+/// widest give way first, down to `TAB_TIGHT_W`, and past that the row scrolls.
+pub fn TabRow.new(mut ui: Ui, size: (f32, f32), left: f32, right: f32, labels: [TabLabel], attached: bool) -> TabRow needs { sk.Lib } {
+    let (_, height) = size
+    let top: f32 = if attached { ATTACHED_TOP } else { ((height - TAB_H) / 2.0).round() }
+    let tab_h: f32 = if attached { height - ATTACHED_TOP } else { TAB_H }
+    // The scoop of a last tab in front stays clear of the button.
+    let plus_gap: f32 = if attached { FOOT + TAB_GAP } else { TAB_GAP * 2.0 }
     let font: sk.Font = tab_font(ui)
-    let room: f32 = std.f32.max(width - left - PLUS_W - TAB_GAP * 2.0 - STRIP_FREE, TAB_TIGHT_W)
+    let room: f32 = std.f32.max(right - left - PLUS_W - plus_gap - STRIP_FREE, TAB_TIGHT_W)
     let natural: Vec<f32> = []
     for label in labels { natural.push(std.f32.clamp(text_width(mut ui, font, label.name) + TAB_PAD * 2.0, TAB_MIN_W, TAB_MAX_W).ceil()) }
     let cap: f32 = widest_that_fits(natural, room - TAB_GAP * std.f32.max(labels.len().to_f32() - 1.0, 0.0))
-    let out: TabRow = TabRow {}
+    let out: TabRow = TabRow { attached }
     let x: f32 = left
     for w in natural {
-        let r: SkRect = SkRect.xywh(x, top, std.f32.min(w, cap), TAB_H)
+        let r: SkRect = SkRect.xywh(x, top, std.f32.min(w, cap), tab_h)
         out.tabs.push(r.model())
         x = r.r + TAB_GAP
     }
@@ -76,7 +95,8 @@ pub fn TabRow.new(mut ui: Ui, size: (f32, f32), left: f32, labels: [TabLabel]) -
     let shown: f32 = std.f32.min(end - left, room)
     out.area = SkRect.xywh(left, 0.0, shown, height).model()
     out.max_scroll = std.f32.max(end - left - room, 0.0).to_f64()
-    out.plus = SkRect.xywh(left + shown + if labels.len() == 0 { 0.0 } else { TAB_GAP * 2.0 }, top, PLUS_W, TAB_H).model()
+    let plus_top: f32 = top + ((tab_h - PLUS_W) / 2.0).round()
+    out.plus = SkRect.xywh(left + shown + if labels.len() == 0 { 0.0 } else { plus_gap }, plus_top, PLUS_W, PLUS_W).model()
     out
 }
 
@@ -143,11 +163,11 @@ pub fn draw_tab_strip(mut c: gfx.Canvas, s: TabStrip, mut ui: Ui) -> Vec<HudHitT
 
     let area: SkRect = SkRect.of(s.row.area)
     c.save()
-    // The shadow of the front tab may reach over the ends of the area.
-    clip_to(mut c, area.outset(if s.row.max_scroll > 0.0 { 0.0 } else { 3.0 }, 0.0))
-    let carried: Option<u64> = if s.carried is .Some(held) { .Some(held.0) } else { .None }
-    for i in 0..s.labels.len() { if carried != .Some(i) { draw_tab(s, mut c, mut ui, i, tab_rect(s, i), area, mut out) } }
-    if carried is .Some(i) { draw_tab(s, mut c, mut ui, i, tab_rect(s, i), area, mut out) }
+    // The shadow or the scoops of the front tab may reach over the ends of the area.
+    let spill: f32 = if s.row.max_scroll > 0.0 { 0.0 } else if s.row.attached { FOOT } else { 3.0 }
+    clip_to(mut c, area.outset(spill, 0.0))
+    if s.row.attached { draw_separators(s, mut c) }
+    for i in paint_order(s) { draw_tab(s, mut c, mut ui, i, tab_rect(s, i), area, mut out) }
     if s.row.max_scroll > 0.0 {
         if s.scroll > 0.5 { draw_fade(mut c, area, bg, true) }
         if s.scroll.to_f64() < s.row.max_scroll - 0.5 { draw_fade(mut c, area, bg, false) }
@@ -158,7 +178,10 @@ pub fn draw_tab_strip(mut c: gfx.Canvas, s: TabStrip, mut ui: Ui) -> Vec<HudHitT
     if s.front.is_some() {
         let plus: SkRect = SkRect.of(s.row.plus)
         let hot: bool = is_at(s.hovered, TAB_NEW)
-        if hot { put_rrect(mut c, plus, 7.0, gfx.Paint.fill(theme.text.fade(0.08))) }
+        if hot {
+            let pill: SkRect = if s.row.attached { plus.inset(ATTACHED_PLUS_INSET, ATTACHED_PLUS_INSET) } else { plus }
+            put_rrect(mut c, pill, if s.row.attached { 6.0 } else { 7.0 }, gfx.Paint.fill(theme.text.fade(0.08)))
+        }
         let line: gfx.Paint = round_stroke(if hot { theme.text } else { theme.text_muted }, 1.5)
         c.draw_line(plus.cx() - 5.0, plus.cy(), plus.cx() + 5.0, plus.cy(), line)
         c.draw_line(plus.cx(), plus.cy() - 5.0, plus.cx(), plus.cy() + 5.0, line)
@@ -174,30 +197,96 @@ priv fn tab_rect(s: TabStrip, index: u64) -> SkRect {
     SkRect.xywh(r.l - s.scroll, r.t, r.width(), r.height())
 }
 
+/// Back to front: the held tab on top, and an attached front tab over the scoops' share of its neighbours.
+priv fn paint_order(s: TabStrip) -> Vec<u64> {
+    let carried: Option<u64> = if s.carried is .Some(held) { .Some(held.0) } else { .None }
+    let raised: Option<u64> = if s.row.attached && s.front != carried { s.front } else { .None }
+    let out: Vec<u64> = []
+    for i in 0..s.labels.len() { if carried != .Some(i) && raised != .Some(i) { out.push(i) } }
+    if raised is .Some(i) && i < s.labels.len() { out.push(i) }
+    if carried is .Some(i) { out.push(i) }
+    out
+}
+
+/// The tab has a fill of its own: it is in front, under the pointer, held, or its menu is open.
+priv fn TabStrip.has_fill(s: TabStrip, index: u64) -> bool {
+    s.front == .Some(index) || s.menu == .Some(index) || (s.carried is .Some(held) && held.0 == index)
+        || is_at(s.hovered, "$TAB_PREFIX$index") || is_at(s.hovered, "$TAB_CLOSE_PREFIX$index")
+}
+
+/// The thin lines between attached tabs that lie on the row. A filled tab needs none beside it.
+priv fn draw_separators(s: TabStrip, mut c: gfx.Canvas) needs { sk.Lib } {
+    let line: gfx.Paint = gfx.Paint.fill(s.theme.text.fade(0.16))
+    for i in 1..s.labels.len() {
+        if s.has_fill(i - 1) || s.has_fill(i) { continue }
+        let r: SkRect = tab_rect(s, i)
+        let x: f32 = ((tab_rect(s, i - 1).r + r.l) / 2.0).floor()
+        put_rect(mut c, SkRect.xywh(x, (r.cy() - 8.0).round(), 1.0, 16.0), line)
+    }
+}
+
+/// The outline of a filled attached tab: out of the row through a scoop, around its rounded top, and back
+/// into the row through the other scoop. `closed` also runs it along the bottom, which meets the board.
+priv fn attached_outline(r: SkRect, closed: bool) -> gfx.Path {
+    let p: gfx.Path = gfx.Path.new()
+    p.move_to(r.l - FOOT, r.b)
+    p.conic_to(r.l, r.b, r.l, r.b - FOOT, QUARTER_CIRCLE)
+    p.line_to(r.l, r.t + ATTACHED_RADIUS)
+    p.conic_to(r.l, r.t, r.l + ATTACHED_RADIUS, r.t, QUARTER_CIRCLE)
+    p.line_to(r.r - ATTACHED_RADIUS, r.t)
+    p.conic_to(r.r, r.t, r.r, r.t + ATTACHED_RADIUS, QUARTER_CIRCLE)
+    p.line_to(r.r, r.b - FOOT)
+    p.conic_to(r.r, r.b, r.r + FOOT, r.b, QUARTER_CIRCLE)
+    if closed { p.close() }
+    p
+}
+
+priv fn draw_tab_fill(s: TabStrip, mut c: gfx.Canvas, r: SkRect, front: bool, lit: bool, fill: gfx.Color) needs { sk.Lib } {
+    let theme: Theme = s.theme
+    if !s.row.attached {
+        if front {
+            put_rrect(mut c, r.down(1.0), 7.0, gfx.Paint { blur: 2.0, ..gfx.Paint.fill(black(if theme.is_dark() { 0.30 } else { 0.12 })) })
+        }
+        if lit { put_rrect(mut c, r, 7.0, gfx.Paint.fill(fill)) }
+        return
+    }
+    if !front && !lit { return }
+    // A tab under the pointer is painted before the front tab, whose scoop then covers it.
+    c.draw_path(attached_outline(r, true), gfx.Paint.fill(fill))
+    // Inside the edge, so that it covers whole pixels.
+    let edge: SkRect = SkRect { l: r.l + 0.5, t: r.t + 0.5, r: r.r - 0.5, b: r.b }
+    c.draw_path(attached_outline(edge, false), gfx.Paint.stroke(theme.text.fade(if front { 0.07 } else { ATTACHED_HOVER_EDGE }), 1.0))
+}
+
+/// The fill of an attached tab under the pointer: the shape of the front tab, between the row and the board.
+priv fn attached_hover_fill(theme: Theme) -> gfx.Color { over(theme.strip_bg, theme.canvas_bg.fade(ATTACHED_HOVER)) }
+
 priv fn draw_tab(s: TabStrip, mut c: gfx.Canvas, mut ui: Ui, index: u64, r: SkRect, area: SkRect, mut out: Vec<HudHitTarget>) needs { sk.Lib } {
     if r.r < area.l || r.l > area.r { return }
     let theme: Theme = s.theme
+    let attached: bool = s.row.attached
     let id: str = "$TAB_PREFIX$index"
     let close_id: str = "$TAB_CLOSE_PREFIX$index"
     let front: bool = s.front == .Some(index)
     let on_close: bool = is_at(s.hovered, close_id)
     let hot: bool = is_at(s.hovered, id) || on_close
-    let fill: gfx.Color = if front { theme.strip_tab } else { over(theme.strip_bg, theme.text.fade(0.06)) }
-    if front {
-        put_rrect(mut c, r.down(1.0), 7.0, gfx.Paint { blur: 2.0, ..gfx.Paint.fill(black(if theme.is_dark() { 0.30 } else { 0.12 })) })
-    }
-    if front || hot || s.menu == .Some(index) { put_rrect(mut c, r, 7.0, gfx.Paint.fill(fill)) }
+    // An attached front tab is part of the board.
+    let front_fill: gfx.Color = if attached { theme.canvas_bg } else { theme.strip_tab }
+    let back_fill: gfx.Color = if attached { attached_hover_fill(theme) } else { over(theme.strip_bg, theme.text.fade(0.06)) }
+    let fill: gfx.Color = if front { front_fill } else { back_fill }
+    draw_tab_fill(s, mut c, r, front, front || hot || s.menu == .Some(index), fill)
     if s.labels[index].live { c.draw_circle(r.l + 14.0, r.cy(), 3.0, gfx.Paint.fill(LIVE_GREEN)) }
     let font: sk.Font = tab_font(ui)
     let from: f32 = r.l + if s.labels[index].live { TAB_DOT_PAD } else { TAB_TIGHT_PAD }
     let to: f32 = r.r - TAB_TIGHT_PAD
     let name: str = ellipsize(mut ui, font, s.labels[index].name, to - from)
     let name_w: f32 = text_width(mut ui, font, name)
-    // In the middle of the tab, or as near to it as the dot lets it.
-    let x: f32 = std.f32.max(std.f32.min(r.cx() - name_w / 2.0, to - name_w), from)
+    // Attached, at the start of the tab. Otherwise in the middle, or as near to it as the dot lets it.
+    let x: f32 = if attached { from } else { std.f32.max(std.f32.min(r.cx() - name_w / 2.0, to - name_w), from) }
     put_text(mut c, mut ui, font, name, x, r.cy(), if front { theme.text } else { theme.text_muted })
     push_inside(id, r, area, mut out)
-    if !hot || s.carried.is_some() { return }
+    // The attached front tab always shows its close button.
+    if !(hot || attached && front) || s.carried.is_some() { return }
     let close: SkRect = SkRect.xywh(r.r - 6.0 - 18.0, r.cy() - 9.0, 18.0, 18.0)
     if x + name_w > close.l - 1.0 {
         // The button lies over the end of the name.

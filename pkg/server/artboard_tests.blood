@@ -85,7 +85,7 @@ priv fn patch_cover(h: Harness) needs { PlayServices } fails { Trouble } {
     let changed = changed_lines(original, after)
     assert changed.len() == 1
     assert changed[0].contains("color") && changed[0].contains("#ff0000")
-    assert mode_of(path)? == 0o600 // a patch keeps the file's mode
+    if !(std.os.target() is .Windows) { assert mode_of(path)? == 0o600 } // a patch keeps the file's mode
 
     // A stale revision is refused with 409 and the current revision.
     let conflict = h.call("artboard.patch", "Codex", "{'cardId':'1A','selector':'h1','text':'Nope','revision':'$revision'}")?

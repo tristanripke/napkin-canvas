@@ -60,6 +60,13 @@ priv struct Before {
     camera: Option<model.Camera> = .None
 }
 
+/// A PDF export waiting on the native Save As dialog.
+struct PendingPdfExport {
+    token: u64
+    ids: Vec<str>
+    compression: pdf.PdfCompression
+}
+
 /// Ends in `free`.
 pub struct BoardView {
     /// What names the board to agents.
@@ -111,6 +118,7 @@ pub struct BoardView {
     toast: Option<Toast> = .None
     pdf_menu: bool = false
     pdf_selected_only: bool = false
+    pending_pdf: Option<PendingPdfExport> = .None
     /// The menu of the selected cards, while it is open.
     card_menu: Option<CardMenuState> = .None
     /// How many files from the Finder are held over the board.
@@ -132,6 +140,8 @@ pub struct BoardView {
     last_frame_ns: u64 = 0
     /// The frames of a second while something moves, and 0 at rest.
     fps: f32 = 0.0
+    show_fps: bool = false
+    hovered_hud: Option<str> = .None
     /// The last frame that something moved in, and when the pointer dragged something last.
     last_active_ns: u64 = 0
     dragged_ns: u64 = 0

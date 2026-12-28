@@ -77,13 +77,14 @@ const NOT_FOUND: u64 = 9_223_372_036_854_775_807
 const UTF8: u64 = 4
 
 /// Main thread only.
-pub bundle Sys = { Kit, Own, Win }
+pub bundle Sys = { Kit, Own, Win, Win32 }
 
 /// Safe to call from any thread.
 pub shareable extern service Waker {
     @target(os: "macos") fn uptime(clock: u32) -> u64 = "clock_gettime_nsec_np"
     @target(os: "linux") fn clock(id: i32, mut out: TimeSpec) -> i32 = "clock_gettime"
     @target(os: "linux") fn ring() = "nkw_wake"
+    @target(os: "windows") fn win_ring() = "nk_win_wake"
     fn class(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
     fn extra(c: Obj) -> Addr = "object_getIndexedIvars"
     fn make_place() -> Addr = "bmac_make_place"

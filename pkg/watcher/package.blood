@@ -4,9 +4,10 @@ Package {
     name: "watcher"
     caps: [.Clock, .Env, .Fs, .Scheduler]
     ffi: Ffi {
-        // FSEvents, listed in `bell.blood`.
+        // FSEvents on macOS and FindFirstChangeNotificationW on Windows, listed in `bell.blood`.
         symbols: ["*"]
         macos: Link { frameworks: ["CoreServices"] }
+        windows: Link { c_sources: ["native/win_bell.c"], libs: ["ws2_32"] }
     }
     test_caps: [.Env]
     deps: [
